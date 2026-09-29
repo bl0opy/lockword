@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "codelock"
+version = "0.1.0"
+description = "Lock Python functions and classes so AI coding agents can read them but not change them."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "typer==0.27.2",
+    "tree-sitter==0.26.0",
+    "tree-sitter-python==0.25.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.1.1",
+    "ruff==0.16.9",
+]
+
+[project.scripts]
+codelock = "codelock.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codelock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "core: exercises the real core; skipped while core stubs raise NotImplementedError",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
