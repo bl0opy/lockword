@@ -17,8 +17,7 @@ codelock init
 
 ```python
 # @lock
-def parse_config(text: str) -> dict:
-    ...
+def parse_config(text: str) -> dict: ...
 ```
 
 ```bash
