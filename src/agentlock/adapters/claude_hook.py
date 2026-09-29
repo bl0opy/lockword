@@ -160,17 +160,26 @@ def run(
 
 def install_settings(root: Path) -> str:
     """Merge the PreToolUse hook into .claude/settings.json without clobbering other settings."""
-    from agentlock.config import HOOK_COMMAND, HOOK_MATCHER
+    from agentlock.config import HOOK_ARGS, HOOK_MATCHER, agentlock_command
 
     path = root / ".claude" / "settings.json"
     settings = json.loads(path.read_text() or "{}") if path.exists() else {}
     pre_tool_use = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    for entry in pre_tool_use:
-        if any(h.get("command") == HOOK_COMMAND for h in entry.get("hooks", [])):
-            return f"Claude Code hook already present ({path.relative_to(root)})"
-    pre_tool_use.append(
-        {"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": HOOK_COMMAND}]}
-    )
+    command = agentlock_command(HOOK_ARGS)
+    ours = [
+        h
+        for entry in pre_tool_use
+        for h in entry.get("hooks", [])
+        if f"agentlock {HOOK_ARGS}" in h.get("command", "")
+    ]
+    if ours and all(h["command"] == command for h in ours):
+        return f"Claude Code hook already present ({path.relative_to(root)})"
+    for h in ours:
+        h["command"] = command
+    if not ours:
+        pre_tool_use.append(
+            {"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": command}]}
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2) + "\n")
     return f"added Claude Code PreToolUse hook ({path.relative_to(root)})"

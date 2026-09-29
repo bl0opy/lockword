@@ -14,7 +14,7 @@ def collect(root: Path, base_ref: str, head: str = "HEAD") -> tuple[list[FileCha
     ]
     touched = set(gitutil.changed_paths(root, base, head))
     warnings = [
-        f"!!! {p} was modified in this change. Lock state is read from the base ref "
+        f"!!! {p} was modified on this branch. Lock state is read from the base ref "
         f"({base[:10]}), so these edits are NOT applied to this check. Review them carefully."
         for p in (LOCKFILE_NAME, SCOPE_PATH)
         if p in touched

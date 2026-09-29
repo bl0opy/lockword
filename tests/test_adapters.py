@@ -4,8 +4,8 @@ import json
 import pytest
 
 from agentlock import store
-from agentlock.adapters import ci, claude_hook, precommit
-from agentlock.config import HOOK_COMMAND, LOCKFILE_NAME
+from agentlock.adapters import branch, claude_hook, precommit
+from agentlock.config import LOCKFILE_NAME
 from agentlock.core.types import Lockfile, Scope, Verdict
 from agentlock.runner import FileChange, check_all, safe_check
 from tests.conftest import commit_all, git
@@ -245,7 +245,7 @@ def test_install_settings_merges_and_is_idempotent(tmp_path):
     assert data["model"] == "opus"
     entries = data["hooks"]["PreToolUse"]
     assert len(entries) == 2
-    assert entries[1]["hooks"][0]["command"] == HOOK_COMMAND
+    assert entries[1]["hooks"][0]["command"].endswith("-m agentlock hook claude")
     assert "Edit" in entries[1]["matcher"] and "Bash" in entries[1]["matcher"]
 
 
@@ -256,9 +256,10 @@ def test_precommit_install(repo):
     message = precommit.install(repo)
     hook = repo / ".git" / "hooks" / "pre-commit"
     assert "installed" in message
-    assert "agentlock check --staged" in hook.read_text()
+    assert "-m agentlock check --staged" in hook.read_text()
     assert hook.stat().st_mode & 0o111
-    assert "already" in precommit.install(repo)
+    precommit.install(repo)
+    assert hook.read_text() == precommit.hook_script()
 
 
 def test_precommit_install_leaves_foreign_hook(repo):
@@ -290,19 +291,30 @@ def test_precommit_collect_deleted_file_and_lockfile_warning(app_repo):
     assert any(LOCKFILE_NAME in w for w in warnings)
 
 
-# --- ci -------------------------------------------------------------------
+# --- branch -------------------------------------------------------------------
 
 
-def test_ci_reads_lock_state_from_base(app_repo):
+def test_branch_reads_lock_state_from_base(app_repo):
     commit_all(app_repo)
     git(app_repo, "checkout", "-q", "-b", "pr")
     (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
     store.save_lockfile(app_repo, Lockfile(1, {}))
     commit_all(app_repo)
 
-    changes, warnings = ci.collect(app_repo, "main")
-    lockfile, _ = ci.lock_state(app_repo, "main")
+    changes, warnings = branch.collect(app_repo, "main")
+    lockfile, _ = branch.lock_state(app_repo, "main")
     assert "app.py::locked" in lockfile.locks
     assert [c.path for c in changes] == ["app.py"]
     assert any(w.startswith("!!!") and LOCKFILE_NAME in w for w in warnings)
     assert not check_all(changes, lockfile, Scope(frozenset())).ok
+
+
+def test_install_settings_refreshes_stale_interpreter(tmp_path):
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    stale = {"type": "command", "command": "/old/python -m agentlock hook claude"}
+    settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "x", "hooks": [stale]}]}}))
+    claude_hook.install_settings(tmp_path)
+    entries = json.loads(settings.read_text())["hooks"]["PreToolUse"]
+    assert len(entries) == 1
+    assert not entries[0]["hooks"][0]["command"].startswith("/old/")

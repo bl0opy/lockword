@@ -4,8 +4,8 @@ from typing import Annotated
 import typer
 
 from agentlock import __version__, gitutil, ops, store
-from agentlock.adapters import ci, claude_hook, precommit
-from agentlock.config import ACTION_SNIPPET, LOCKFILE_NAME
+from agentlock.adapters import branch, claude_hook, precommit
+from agentlock.config import LOCKFILE_NAME
 from agentlock.core.types import Lockfile, Scope, Verdict
 from agentlock.runner import FileChange, check_all
 
@@ -67,7 +67,9 @@ def main(
 
 @app.command()
 def init(
-    claude: Annotated[bool, typer.Option("--claude", help="Install the Claude Code hook.")] = False,
+    claude: Annotated[
+        bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hook.")
+    ] = True,
 ) -> None:
     """Create the lockfile, lock `# @lock` symbols, and install enforcement hooks."""
     repo = root()
@@ -87,11 +89,10 @@ def init(
     except gitutil.GitError:
         warn("not a git repository; pre-commit hook not installed")
 
-    if claude or (repo / ".claude").is_dir():
+    if claude:
         typer.echo(claude_hook.install_settings(repo))
 
-    typer.echo("\nAdd this GitHub Action to enforce locks on pull requests:\n")
-    typer.echo(ACTION_SNIPPET)
+    typer.echo("\nnext: mark code with `# @lock`, or `agentlock lock path.py::Symbol`")
 
 
 @app.command()
@@ -195,7 +196,7 @@ def check(
     files: Annotated[list[Path] | None, typer.Argument(help="Files to check against HEAD.")] = None,
     staged: Annotated[bool, typer.Option("--staged", help="Check staged changes vs HEAD.")] = False,
     base: Annotated[
-        str | None, typer.Option("--base", help="Check HEAD vs its merge base with this ref.")
+        str | None, typer.Option("--base", help="Check this branch vs its merge base with a ref.")
     ] = None,
 ) -> None:
     """Check changes against locks and scope."""
@@ -208,8 +209,8 @@ def check(
             changes, warnings = precommit.collect(repo)
             lockfile, current_scope = precommit.lock_state(repo)
         elif base is not None:
-            changes, warnings = ci.collect(repo, base)
-            lockfile, current_scope = ci.lock_state(repo, base)
+            changes, warnings = branch.collect(repo, base)
+            lockfile, current_scope = branch.lock_state(repo, base)
         else:
             changes = collect_working(repo, files)
             lockfile, current_scope = load_state(repo)

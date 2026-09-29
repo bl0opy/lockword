@@ -51,21 +51,19 @@ def test_version_and_help():
 
 
 def test_init_locks_markers_and_installs_hooks(project):
-    (project / ".claude").mkdir()
     result = cli("init")
     assert result.exit_code == 0, result.output
     assert set(locks(project)) == {"app.py::parse_config"}
     assert (project / ".git" / "hooks" / "pre-commit").exists()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
-    assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "agentlock hook claude"
-    assert "actions/checkout" in result.output
+    command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert command.endswith("-m agentlock hook claude")
+    assert "github" not in result.output.lower()
 
 
-def test_init_skips_claude_without_flag(project):
-    assert cli("init").exit_code == 0
+def test_init_no_claude(project):
+    assert cli("init", "--no-claude").exit_code == 0
     assert not (project / ".claude").exists()
-    assert cli("init", "--claude").exit_code == 0
-    assert (project / ".claude" / "settings.json").exists()
 
 
 def test_init_preserves_existing_locks(project):

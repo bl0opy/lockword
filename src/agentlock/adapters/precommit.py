@@ -3,27 +3,26 @@ import stat
 from pathlib import Path
 
 from agentlock import gitutil, store
-from agentlock.config import LOCKFILE_NAME, PRECOMMIT_COMMAND, SCOPE_PATH
+from agentlock.config import LOCKFILE_NAME, PRECOMMIT_ARGS, SCOPE_PATH, agentlock_command
 from agentlock.runner import FileChange
 
-HOOK_SCRIPT = f"""#!/bin/sh
-# installed by agentlock
-{PRECOMMIT_COMMAND}
-"""
+MARKER_LINE = "# installed by agentlock"
+
+
+def hook_script() -> str:
+    return f"#!/bin/sh\n{MARKER_LINE}\n{agentlock_command(PRECOMMIT_ARGS)}\n"
 
 
 def install(root: Path) -> str:
-    """Install the git pre-commit hook. Returns a short status line."""
+    """Install (or refresh) the git pre-commit hook. Returns a short status line."""
     hook = gitutil.hooks_dir(root) / "pre-commit"
-    if hook.exists():
-        if "agentlock" in hook.read_text():
-            return f"pre-commit hook already installed ({hook})"
+    if hook.exists() and MARKER_LINE not in hook.read_text():
         return (
             f"pre-commit hook exists at {hook}; not modified. "
-            f"Add this line to it: {PRECOMMIT_COMMAND}"
+            f"Add this line to it: {agentlock_command(PRECOMMIT_ARGS)}"
         )
     hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_text(HOOK_SCRIPT)
+    hook.write_text(hook_script())
     hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return f"installed pre-commit hook ({os.path.relpath(hook, root)})"
 
