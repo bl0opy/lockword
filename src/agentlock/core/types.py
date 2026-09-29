@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-SymbolId = str  # "path/to/file.py::Class.method" — relative to repo root, POSIX separators
+SymbolId = (
+    str  # "path/to/file.py::Class.method" or "path/to/file.py::@region-name" — repo-relative, POSIX
+)
 
 
 class ParseError(Exception):
@@ -19,7 +21,7 @@ class Span:
 @dataclass(frozen=True)
 class Symbol:
     id: SymbolId
-    kind: Literal["function", "class", "method"]
+    kind: Literal["function", "class", "method", "region"]
     span: Span
     locked_by_marker: bool
 

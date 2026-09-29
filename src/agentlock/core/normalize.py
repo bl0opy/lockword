@@ -1,58 +1,36 @@
-"""STEP 3 of 5 — turn a symbol into a fingerprint (hash).
+"""STEP 3/5 — fingerprint a symbol.
 
-The idea: don't store the locked function itself — store a short fingerprint of it.
-Later, fingerprint it again. Same fingerprint = unchanged. Different = someone edited it.
+Store a hash, not the code. Re-hash later: same hash = unchanged, different = edited.
 
-Example:
+    source = 'def greet(name):   \\n    return name\\n'
+    normalized_text(source, greet)  -> 'def greet(name):\\n    return name'
+    symbol_hash(source, greet)      -> '9f2c4e1a...'  (sha256 hex)
 
-    source = '''def greet(name):
-        return f"hello {name}"   '''          <- note the trailing spaces
+How:
+1. Cut out the text: source.encode()[span.start_byte:span.end_byte].decode()
+2. Normalize: strip trailing whitespace from each line. Start with only that.
+3. Hash: hashlib.sha256(text.encode()).hexdigest()
 
-    normalized_text(source, greet_symbol)
-    -> 'def greet(name):\\n    return f"hello {name}"'   <- trailing spaces gone
+Works the same for regions — they're just a span.
 
-    symbol_hash(source, greet_symbol)
-    -> "9f2c4e1a..."   (64 hex chars; any change to the normalized text changes this)
+Decide: anything you normalize away, an AI may change freely.
+    trailing whitespace -> safe to ignore
+    comments            -> AI may edit comments in locked code
+    docstrings          -> AI may rewrite docstrings
+    blank lines         -> AI may add/remove blank lines
 
-------------------------------------------------------------------------------------------
-GUIDANCE
-------------------------------------------------------------------------------------------
-normalized_text:
-1. Cut the symbol's text out of the file using its span:
-       source.encode()[symbol.span.start_byte : symbol.span.end_byte].decode()
-   (bytes, not str indexes — see the gotcha in symbols.py)
-2. Clean it. Start with just: strip trailing whitespace on each line. That's it.
-3. Add more cleaning later only when you've decided you want it.
-
-symbol_hash:
-    import hashlib
-    hashlib.sha256(some_text.encode()).hexdigest()
-   Hash the NORMALIZED text, not the raw text.
-
-THE BIG DECISION — every bit of cleaning is something an AI may change freely:
-    ignore trailing whitespace?   -> agent may reformat spacing        (safe, recommended)
-    ignore comments?              -> agent may add/edit comments inside a locked function
-    ignore the docstring?         -> agent may rewrite the docstring
-    ignore blank lines?           -> agent may add/remove blank lines
-    ignore indentation level?     -> the function can move into/out of a class unnoticed
-Stricter = safer but more annoying. Write each choice down in the README.
-
-Important: once people have lockfiles, changing these rules changes every hash, and every
-lock looks "modified". That's what SCHEME_VERSION in agentlock/config.py is for — bump it
-when the rules change.
+If you change these rules later, every existing hash breaks: bump SCHEME_VERSION in
+agentlock/config.py.
 """
 
 from agentlock.core.types import Symbol
 
 
 def normalized_text(source: str, symbol: Symbol) -> str:
-    """Canonical text of `symbol`. Edits that don't change this are allowed on locked symbols.
-
-    See the module docstring above for the example and guidance.
-    """
+    """The symbol's text after normalization."""
     raise NotImplementedError
 
 
 def symbol_hash(source: str, symbol: Symbol) -> str:
-    """sha256 hex digest of normalized_text(source, symbol)."""
+    """sha256 hex of normalized_text(source, symbol)."""
     raise NotImplementedError
