@@ -1,0 +1,39 @@
+name: codelock
+description: Fail the PR if it changes locked or out-of-scope Python symbols.
+branding:
+  icon: lock
+  color: gray-dark
+
+inputs:
+  base-ref:
+    description: Ref to compare against. Lock state is read from its merge base with HEAD.
+    required: false
+    default: ${{ github.base_ref }}
+  python-version:
+    description: Python used to run codelock.
+    required: false
+    default: "3.11"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install codelock
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+    - name: Check locks
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+      run: |
+        if [ -z "$BASE_REF" ]; then
+          echo "codelock: no base ref (run on pull_request or set base-ref)" >&2
+          exit 1
+        fi
+        git fetch --no-tags origin "$BASE_REF" 2>/dev/null || true
+        if git rev-parse --verify -q "origin/$BASE_REF" >/dev/null; then
+          BASE_REF="origin/$BASE_REF"
+        fi
+        codelock check --base "$BASE_REF"
