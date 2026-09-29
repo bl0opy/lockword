@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from codelock import gitutil, store
-from codelock.config import LOCKFILE_NAME, SCOPE_PATH
-from codelock.runner import FileChange
+from agentlock import gitutil, store
+from agentlock.config import LOCKFILE_NAME, SCOPE_PATH
+from agentlock.runner import FileChange
 
 
 def collect(root: Path, base_ref: str, head: str = "HEAD") -> tuple[list[FileChange], list[str]]:

@@ -3,11 +3,11 @@ import json
 
 import pytest
 
-from codelock import store
-from codelock.adapters import ci, claude_hook, precommit
-from codelock.config import HOOK_COMMAND, LOCKFILE_NAME
-from codelock.core.types import Lockfile, Scope, Verdict
-from codelock.runner import FileChange, check_all, safe_check
+from agentlock import store
+from agentlock.adapters import ci, claude_hook, precommit
+from agentlock.config import HOOK_COMMAND, LOCKFILE_NAME
+from agentlock.core.types import Lockfile, Scope, Verdict
+from agentlock.runner import FileChange, check_all, safe_check
 from tests.conftest import commit_all, git
 from tests.fakes import fake_extract_symbols, fake_symbol_hash
 
@@ -85,7 +85,7 @@ def test_agent_message_lists_violations(fake_core):
     message = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
     text = message.agent_message()
     assert "a.py::f [out_of_scope]: not in scope" in text
-    assert "codelock unlock" in text
+    assert "agentlock unlock" in text
 
 
 # --- claude hook: edit reconstruction -------------------------------------
@@ -181,7 +181,7 @@ def test_hook_skips_files_outside_repo(app_repo, tmp_path, fake_core):
     assert run_hook(payload)[0] == 0
 
 
-@pytest.mark.parametrize("path", [LOCKFILE_NAME, ".codelock/scope"])
+@pytest.mark.parametrize("path", [LOCKFILE_NAME, ".agentlock/scope"])
 def test_hook_blocks_lock_state_edits(app_repo, path):
     payload = {"tool_name": "Write", "cwd": str(app_repo)}
     payload["tool_input"] = {"file_path": str(app_repo / path), "content": "{}"}
@@ -256,7 +256,7 @@ def test_precommit_install(repo):
     message = precommit.install(repo)
     hook = repo / ".git" / "hooks" / "pre-commit"
     assert "installed" in message
-    assert "codelock check --staged" in hook.read_text()
+    assert "agentlock check --staged" in hook.read_text()
     assert hook.stat().st_mode & 0o111
     assert "already" in precommit.install(repo)
 

@@ -1,4 +1,4 @@
-# codelock
+# agentlock
 
 Lock Python functions and classes so AI coding agents can **read** them but not **change** them.
 Enforcement is deterministic code, not prompting. The only thing in your code is a `# @lock` comment.
@@ -8,9 +8,9 @@ Enforcement is deterministic code, not prompting. The only thing in your code is
 ## Install
 
 ```bash
-pipx install git+https://github.com/bl0opy/codelock
+pipx install git+https://github.com/bl0opy/agentlock
 cd your-repo
-codelock init
+agentlock init
 ```
 
 ## 30-second quickstart
@@ -21,27 +21,27 @@ def parse_config(text: str) -> dict: ...
 ```
 
 ```bash
-codelock init                          # hashes every `# @lock` symbol, installs the git pre-commit hook
-codelock lock src/app.py::Client.send  # lock without a marker
-codelock scope parse_config            # task mode: only parse_config may change
-codelock status                        # locks, scope, and any lock whose code drifted
-codelock scope --clear                 # end the task
+agentlock init                          # hashes every `# @lock` symbol, installs the git pre-commit hook
+agentlock lock src/app.py::Client.send  # lock without a marker
+agentlock scope parse_config            # task mode: only parse_config may change
+agentlock status                        # locks, scope, and any lock whose code drifted
+agentlock scope --clear                 # end the task
 ```
 
-Changed a locked function on purpose? Edit it, then `codelock relock`.
+Changed a locked function on purpose? Edit it, then `agentlock relock`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `codelock init [--claude]` | Create `.codelock.json`, lock `# @lock` symbols, install pre-commit, add the Claude Code hook if `.claude/` exists (or `--claude`), print the GitHub Action snippet |
-| `codelock lock <path::Symbol>` | Add a lock |
-| `codelock unlock <path::Symbol>` | Remove a lock |
-| `codelock relock` | Re-hash all locks after an intentional human edit |
-| `codelock scope <Symbol...>` | Only these symbols may change (`--clear`, `--show`) |
-| `codelock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD` |
-| `codelock status` | Locks (`ok` / `modified` / `missing`), current scope |
-| `codelock demo` | Temp repo showing a blocked and an allowed agent edit |
+| `agentlock init [--claude]` | Create `.agentlock.json`, lock `# @lock` symbols, install pre-commit, add the Claude Code hook if `.claude/` exists (or `--claude`), print the GitHub Action snippet |
+| `agentlock lock <path::Symbol>` | Add a lock |
+| `agentlock unlock <path::Symbol>` | Remove a lock |
+| `agentlock relock` | Re-hash all locks after an intentional human edit |
+| `agentlock scope <Symbol...>` | Only these symbols may change (`--clear`, `--show`) |
+| `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD` |
+| `agentlock status` | Locks (`ok` / `modified` / `missing`), current scope |
+| `agentlock demo` | Temp repo showing a blocked and an allowed agent edit |
 
 Symbol ids look like `path/to/file.py::Class.method`, relative to the repo root.
 
@@ -49,27 +49,27 @@ Symbol ids look like `path/to/file.py::Class.method`, relative to the repo root.
 
 Three independent layers, all calling the same policy check:
 
-1. **Claude Code hook** (`codelock hook claude`, a `PreToolUse` hook on `Edit|MultiEdit|Write|Bash`).
+1. **Claude Code hook** (`agentlock hook claude`, a `PreToolUse` hook on `Edit|MultiEdit|Write|Bash`).
    Rebuilds the file as it *would* look after the edit, checks it, and exits `2` with a reason the
-   agent can read if the edit touches locked or out-of-scope code. Edits to `.codelock.json` and
-   `.codelock/scope` are always blocked. `Bash` commands mentioning locked files only get a warning.
-2. **git pre-commit** (`codelock check --staged`) — staged content vs `HEAD`. Lock state is read
+   agent can read if the edit touches locked or out-of-scope code. Edits to `.agentlock.json` and
+   `.agentlock/scope` are always blocked. `Bash` commands mentioning locked files only get a warning.
+2. **git pre-commit** (`agentlock check --staged`) — staged content vs `HEAD`. Lock state is read
    from the index, so a lockfile change committed alongside code is flagged with a warning.
-3. **GitHub Action** (`codelock check --base <ref>`) — PR head vs merge base. Lock state is read from
-   the **base** ref, so a PR can't unlock code by editing `.codelock.json` in the same change; such
+3. **GitHub Action** (`agentlock check --base <ref>`) — PR head vs merge base. Lock state is read from
+   the **base** ref, so a PR can't unlock code by editing `.agentlock.json` in the same change; such
    edits are reported loudly.
 
 ```yaml
-# .github/workflows/codelock.yml
+# .github/workflows/agentlock.yml
 on: pull_request
 jobs:
-  codelock:
+  agentlock:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: bl0opy/codelock@v1
+      - uses: bl0opy/agentlock@v1
 ```
 
 Every layer **fails closed**: if the checker errors or can't parse the result, the change is rejected.
@@ -80,7 +80,7 @@ Every layer **fails closed**: if the checker errors or can't parse the result, t
 - The agent hook can't see shell writes (`sed -i`, `cat >`, scripts). Git and CI catch those.
 - Locks protect **text**, not **behavior**: an agent can still change what a locked function does by
   editing what it calls.
-- Anyone with shell access can edit `.codelock.json` or skip hooks with `--no-verify`; CI is the backstop.
+- Anyone with shell access can edit `.agentlock.json` or skip hooks with `--no-verify`; CI is the backstop.
 
 ## Design decisions (core)
 

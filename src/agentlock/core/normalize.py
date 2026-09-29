@@ -1,4 +1,4 @@
-from codelock.core.types import Symbol
+from agentlock.core.types import Symbol
 
 
 def normalized_text(source: str, symbol: Symbol) -> str:

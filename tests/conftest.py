@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from codelock.core import markers, normalize, policy, symbols
+from agentlock.core import markers, normalize, policy, symbols
 from tests.fakes import (
     FakeChecker,
     fake_extract_symbols,

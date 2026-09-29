@@ -3,11 +3,11 @@ from typing import Annotated
 
 import typer
 
-from codelock import __version__, gitutil, ops, store
-from codelock.adapters import ci, claude_hook, precommit
-from codelock.config import ACTION_SNIPPET, LOCKFILE_NAME
-from codelock.core.types import Lockfile, Scope, Verdict
-from codelock.runner import FileChange, check_all
+from agentlock import __version__, gitutil, ops, store
+from agentlock.adapters import ci, claude_hook, precommit
+from agentlock.config import ACTION_SNIPPET, LOCKFILE_NAME
+from agentlock.core.types import Lockfile, Scope, Verdict
+from agentlock.runner import FileChange, check_all
 
 app = typer.Typer(
     help="Lock Python symbols so AI agents can read them but not change them.",
@@ -17,7 +17,7 @@ app = typer.Typer(
 hook_app = typer.Typer(help="Entry points called by agent tools.", no_args_is_help=True)
 app.add_typer(hook_app, name="hook")
 
-CORE_MISSING = "the codelock core is not implemented yet (src/codelock/core)"
+CORE_MISSING = "the agentlock core is not implemented yet (src/agentlock/core)"
 
 
 def fail(message: str) -> None:
@@ -42,17 +42,17 @@ def load_state(repo: Path) -> tuple[Lockfile, Scope]:
 
 def report(verdict: Verdict, checked: int) -> None:
     if verdict.ok:
-        typer.echo(f"codelock: {checked} file(s) ok")
+        typer.echo(f"agentlock: {checked} file(s) ok")
         return
     for v in verdict.violations:
         typer.echo(f"✗ {v.symbol} [{v.reason}] {v.message}")
-    typer.echo(f"codelock: {len(verdict.violations)} violation(s)")
+    typer.echo(f"agentlock: {len(verdict.violations)} violation(s)")
     raise typer.Exit(1)
 
 
 def version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"codelock {__version__}")
+        typer.echo(f"agentlock {__version__}")
         raise typer.Exit()
 
 
@@ -167,7 +167,7 @@ def scope(
     clear: Annotated[bool, typer.Option("--clear", help="Remove the active scope.")] = False,
     show: Annotated[bool, typer.Option("--show", help="Print the active scope.")] = False,
 ) -> None:
-    """Restrict changes to the given symbols until `codelock scope --clear`."""
+    """Restrict changes to the given symbols until `agentlock scope --clear`."""
     repo = root()
     if clear:
         store.save_scope(repo, Scope(frozenset()))
@@ -278,7 +278,7 @@ def demo(
     keep: Annotated[bool, typer.Option("--keep", help="Keep the demo repo on disk.")] = False,
 ) -> None:
     """Create a sample repo and show a blocked and an allowed agent edit."""
-    from codelock.demo import run_demo
+    from agentlock.demo import run_demo
 
     raise typer.Exit(run_demo(keep=keep))
 

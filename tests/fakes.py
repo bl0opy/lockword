@@ -1,10 +1,10 @@
-"""Stand-in core used to test everything outside src/codelock/core before the real core exists."""
+"""Stand-in core used to test everything outside src/agentlock/core before the real core exists."""
 
 import ast
 import hashlib
 from collections.abc import Callable
 
-from codelock.core.types import (
+from agentlock.core.types import (
     Lockfile,
     ParseError,
     Scope,
@@ -92,7 +92,7 @@ def simple_policy(
 
 
 class FakeChecker:
-    """Callable replacement for codelock.core.policy.check that records every call."""
+    """Callable replacement for agentlock.core.policy.check that records every call."""
 
     def __init__(self, verdict: Verdict | None = None, fn: CheckFn | None = None):
         self.verdict = verdict or Verdict(ok=True)

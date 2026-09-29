@@ -1,4 +1,4 @@
-from codelock.core.types import Lockfile, Scope, Verdict
+from agentlock.core.types import Lockfile, Scope, Verdict
 
 
 def check(before: str | None, after: str, path: str, lockfile: Lockfile, scope: Scope) -> Verdict:

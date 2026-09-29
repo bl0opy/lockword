@@ -1,4 +1,4 @@
-from codelock.core.types import SymbolId
+from agentlock.core.types import SymbolId
 
 
 def changed_symbols(before: str, after: str, path: str) -> set[SymbolId]:

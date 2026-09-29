@@ -3,10 +3,10 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from codelock import store
-from codelock.cli import app
-from codelock.config import LOCKFILE_NAME
-from codelock.core.types import Lockfile, Scope
+from agentlock import store
+from agentlock.cli import app
+from agentlock.config import LOCKFILE_NAME
+from agentlock.core.types import Lockfile, Scope
 from tests.conftest import commit_all, git
 
 runner = CliRunner()
@@ -46,7 +46,7 @@ def locks(root) -> dict:
 
 
 def test_version_and_help():
-    assert "codelock" in cli("--version").output
+    assert "agentlock" in cli("--version").output
     assert "scope" in cli("--help").output
 
 
@@ -57,7 +57,7 @@ def test_init_locks_markers_and_installs_hooks(project):
     assert set(locks(project)) == {"app.py::parse_config"}
     assert (project / ".git" / "hooks" / "pre-commit").exists()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
-    assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "codelock hook claude"
+    assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "agentlock hook claude"
     assert "actions/checkout" in result.output
 
 

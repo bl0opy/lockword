@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from codelock import gitutil
-from codelock.core import markers, normalize, symbols
-from codelock.core.types import ParseError, SymbolId
+from agentlock import gitutil
+from agentlock.core import markers, normalize, symbols
+from agentlock.core.types import ParseError, SymbolId
 
 
 class OpsError(Exception):

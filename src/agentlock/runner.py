@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
-from codelock.core import policy
-from codelock.core.types import Lockfile, Scope, Verdict, Violation
+from agentlock.core import policy
+from agentlock.core.types import Lockfile, Scope, Verdict, Violation
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ def safe_check(change: FileChange, lockfile: Lockfile, scope: Scope) -> Verdict:
         verdict = policy.check(change.before, change.after, change.path, lockfile, scope)
     except Exception as e:
         detail = "core not implemented" if isinstance(e, NotImplementedError) else repr(e)
-        message = f"codelock could not verify {change.path}: {detail}"
+        message = f"agentlock could not verify {change.path}: {detail}"
         return Verdict(ok=False, violations=[Violation(change.path, "parse_error", message)])
     if not isinstance(verdict, Verdict):
         message = f"core returned {type(verdict).__name__}, expected Verdict"

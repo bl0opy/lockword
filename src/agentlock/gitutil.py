@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from codelock.config import SKIP_DIRS, SOURCE_SUFFIX
+from agentlock.config import SKIP_DIRS, SOURCE_SUFFIX
 
 
 class GitError(Exception):

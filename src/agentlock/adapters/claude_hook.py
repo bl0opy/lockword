@@ -3,9 +3,9 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from codelock import gitutil, store
-from codelock.config import PROTECTED_PATHS, SOURCE_SUFFIX
-from codelock.runner import FileChange, safe_check
+from agentlock import gitutil, store
+from agentlock.config import PROTECTED_PATHS, SOURCE_SUFFIX
+from agentlock.runner import FileChange, safe_check
 
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write"}
 ALLOW, BLOCK = 0, 2
@@ -88,7 +88,7 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
     if rel in PROTECTED_PATHS:
         return _block(
             stderr,
-            f"codelock: {rel} is managed by the human via the codelock CLI; "
+            f"agentlock: {rel} is managed by the human via the agentlock CLI; "
             "agents may not edit it.",
         )
     if not rel.endswith(SOURCE_SUFFIX):
@@ -103,7 +103,7 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
     try:
         lockfile, scope = store.load_lockfile(root), store.load_scope(root)
     except store.StoreError as e:
-        return _block(stderr, f"codelock: cannot read lock state, failing closed: {e}")
+        return _block(stderr, f"agentlock: cannot read lock state, failing closed: {e}")
 
     verdict = safe_check(FileChange(rel, current, after), lockfile, scope)
     if verdict.ok:
@@ -123,7 +123,7 @@ def handle_bash(payload: dict, stdout: TextIO) -> int:
     if not hits:
         return ALLOW
     warning = (
-        f"codelock: this shell command references {', '.join(hits)}, which contains locked code "
+        f"agentlock: this shell command references {', '.join(hits)}, which contains locked code "
         "or lock state. Shell writes aren't checked here — do not modify locked symbols; "
         "the git pre-commit hook and CI will reject such changes."
     )
@@ -143,13 +143,13 @@ def run(
         payload = json.loads(stdin.read())
         tool_name = payload.get("tool_name")
     except (json.JSONDecodeError, AttributeError) as e:
-        return _block(stderr, f"codelock: could not parse hook input, failing closed: {e}")
+        return _block(stderr, f"agentlock: could not parse hook input, failing closed: {e}")
 
     if tool_name in EDIT_TOOLS:
         try:
             return handle_edit(payload, stderr)
         except Exception as e:
-            return _block(stderr, f"codelock: internal error, failing closed: {e!r}")
+            return _block(stderr, f"agentlock: internal error, failing closed: {e!r}")
     if tool_name == "Bash":
         try:
             return handle_bash(payload, stdout)
@@ -160,7 +160,7 @@ def run(
 
 def install_settings(root: Path) -> str:
     """Merge the PreToolUse hook into .claude/settings.json without clobbering other settings."""
-    from codelock.config import HOOK_COMMAND, HOOK_MATCHER
+    from agentlock.config import HOOK_COMMAND, HOOK_MATCHER
 
     path = root / ".claude" / "settings.json"
     settings = json.loads(path.read_text() or "{}") if path.exists() else {}

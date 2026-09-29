@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from codelock import gitutil, store
-from codelock.config import LOCKFILE_NAME, SCHEME_VERSION, SCOPE_PATH
-from codelock.core.types import Lockfile, Scope
+from agentlock import gitutil, store
+from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION, SCOPE_PATH
+from agentlock.core.types import Lockfile, Scope
 from tests.conftest import commit_all, git
 
 

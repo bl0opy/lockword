@@ -49,7 +49,7 @@ _REASON_HINTS = {
     "locked_removed": "locked symbols must not be deleted or renamed",
     "marker_removed": "`# @lock` markers must not be removed",
     "out_of_scope": "only symbols in the current task scope may change",
-    "parse_error": "the resulting file could not be verified; codelock fails closed",
+    "parse_error": "the resulting file could not be verified; agentlock fails closed",
 }
 
 
@@ -61,13 +61,13 @@ class Verdict:
     def agent_message(self) -> str:
         """Concise message fed back to an AI agent on rejection. Agent may implement this."""
         if self.ok:
-            return "codelock: ok"
-        lines = ["codelock blocked this change:"]
+            return "agentlock: ok"
+        lines = ["agentlock blocked this change:"]
         lines += [f"- {v.symbol} [{v.reason}]: {v.message}" for v in self.violations]
         reasons = dict.fromkeys(v.reason for v in self.violations)
         lines += [f"Note: {_REASON_HINTS[r]}." for r in reasons if r in _REASON_HINTS]
         lines.append(
             "Do not try to work around this. If the change is required, ask the human to run "
-            "`codelock unlock <id>` or widen the scope with `codelock scope`."
+            "`agentlock unlock <id>` or widen the scope with `agentlock scope`."
         )
         return "\n".join(lines)
