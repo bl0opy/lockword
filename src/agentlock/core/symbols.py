@@ -1,7 +1,7 @@
 """STEP 1/3 — find everything that's locked in a file.
 
-Locked = a def/class with `# @lock` directly above it, or a `# @lock-start`/`# @lock-end` region.
-Everything else is ignored.
+Locked = a def/class with `# @lock` on the line directly above it (or above its decorators),
+or a `# @lock-start <name>` ... `# @lock-end` region. Everything else is ignored.
 
 Input (path="app.py"):
 
@@ -28,53 +28,94 @@ Output:
       "app.py::Client.send":  Symbol(kind="method",   span=...),
       "app.py::@db-settings": Symbol(kind="region",   span=...),
     }
-    Span(start_byte, end_byte, start_line, end_line), lines 1-based.
 
-Tree-sitter setup:
+WHY LINE NUMBERS, NOT SIBLINGS: tree-sitter attaches comments inconsistently. A `# @lock`
+before the first method of a class becomes a child of the class_definition, not of its
+body block. So never ask "what node is before this def?". Ask "is there a `# @lock` on
+the line above this def?".
 
-    from tree_sitter import Language, Parser
-    import tree_sitter_python as tspython
-
-    PY = Language(tspython.language())
-    root = Parser(PY).parse(source.encode()).root_node
-
-The tree for a marked, decorated function:
-
-    module
-      comment                      "# @lock"          <- the marker
-      decorated_definition         wraps decorator(s) + the real function
-        decorator
-        definition: function_definition
-          name: identifier         "greet"
-
-Node API: .type  .children  .child_by_field_name("name"|"body"|"definition")
+Node API: .type  .named_children  .child_by_field_name("name"|"body"|"definition")
           .text (bytes)  .start_point.row / .end_point.row (0-based)
-          .start_byte / .end_byte  .prev_named_sibling  root.has_error
-
-Build order:
-1. Top-level functions with `# @lock` above them: loop root.children, keep
-   "function_definition" whose .prev_named_sibling is a "# @lock" comment.
-2. Classes the same way. Then methods: repeat inside each class's body block
-   (all classes, marked or not). Method id = "Class.method".
-3. Unwrap "decorated_definition": the marker sits above the wrapper, the name is inside
-   .child_by_field_name("definition"). Decide: span starts at decorator or at `def`?
-4. Regions: find every "comment" node in the tree (walk all of it — regions can sit
-   inside functions). Pair "# @lock-start <name>" with the next "# @lock-end".
-   Id = "<path>::@<name>". Span = start marker through end marker.
-   Unmatched marker, missing name, duplicate name, or overlap -> raise ParseError.
-5. root.has_error -> raise ParseError.
+          .start_byte / .end_byte  root.has_error
 
 Gotchas:
 - Offsets are UTF-8 bytes. Slice source.encode()[a:b], never source[a:b].
-- Constants: agentlock.config.MARKER, REGION_START, REGION_END.
+- Comment text is the whole comment: b"# @lock". Decode and .strip() before comparing.
+- For a decorated def, the marker sits above the decorator: check the decorated_definition's
+  start line, but read the name from the inner definition.
 
-Decide (write it in the README): marker with a blank line before the def — counts?
-Same locked name defined twice — error or last wins?
+Decide (write it in the README): nested defs (def inside def) — lockable, or skip?
+Same locked name twice — error or last wins? Span starts at decorator or at `def`?
 """
 
-from agentlock.core.types import Symbol, SymbolId
+import tree_sitter_python as tspython
+from tree_sitter import Language, Node, Parser
+
+from agentlock.config import MARKER
+from agentlock.core.types import ParseError, Span, Symbol, SymbolId
+
+PARSER = Parser(Language(tspython.language()))
 
 
 def extract_symbols(source: str, path: str) -> dict[SymbolId, Symbol]:
     """Return every locked def/class/method and region, keyed by id. Raise ParseError if broken."""
+    root = PARSER.parse(source.encode()).root_node
+    if root.has_error:
+        raise ParseError(f"{path} does not parse")
+    comments = find_comments(root)
+    marker_rows = {c.start_point.row for c in comments if comment_text(c) == MARKER}
+    symbols = find_definitions(root, path, marker_rows)
+    symbols.update(find_regions(comments, path))
+    return symbols
+
+
+def find_comments(root: Node) -> list[Node]:
+    """Every "comment" node in the tree, sorted by position (start_byte).
+
+    Walk the WHOLE tree iteratively (a stack, like show()). Comments can be anywhere.
+    """
+    raise NotImplementedError
+
+
+def comment_text(node: Node) -> str:
+    """b"# @lock  " -> "# @lock". Decode the node's text and strip whitespace."""
+    raise NotImplementedError
+
+
+def find_definitions(root: Node, path: str, marker_rows: set[int]) -> dict[SymbolId, Symbol]:
+    """Every def/class whose first line (decorators included) sits right below a marker.
+
+    Walk iteratively with a stack of (node, prefix), starting at (root, ""):
+        prefix is "" at module level and "Client." inside class Client.
+    For each named child of the node you popped:
+        - decorated_definition -> the real def/class is unwrap(child)
+        - function_definition / class_definition:
+            marked if (child.start_point.row - 1) in marker_rows   <- use the OUTER node's row
+            name = prefix + name of the inner definition
+            kind = "class" | "method" (prefix != "") | "function"
+        - class_definition (marked or not!) -> push (its body block, prefix + "Name.")
+          so methods get found. Don't descend into function bodies unless you decided
+          nested defs are lockable.
+    """
+    raise NotImplementedError
+
+
+def find_regions(comments: list[Node], path: str) -> dict[SymbolId, Symbol]:
+    """Pair each "# @lock-start <name>" with the next "# @lock-end". Id = "<path>::@<name>".
+
+    Loop the comments in order, remembering the currently open start node (or None).
+    Span = start comment's start through end comment's end (build it by hand, not to_span).
+    Raise ParseError for: end without start, start without end, start inside an open region,
+    missing name, duplicate name.
+    """
+    raise NotImplementedError
+
+
+def unwrap(node: Node) -> Node:
+    """decorated_definition -> the function/class inside it. Anything else -> itself."""
+    raise NotImplementedError
+
+
+def to_span(node: Node) -> Span:
+    """Span from a node. Remember: tree-sitter rows are 0-based, Span lines are 1-based."""
     raise NotImplementedError
