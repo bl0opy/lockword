@@ -32,7 +32,10 @@ def parse_lockfile(text: str | None) -> Lockfile:
 
 
 def dump_lockfile(lockfile: Lockfile) -> str:
-    data = {"scheme_version": lockfile.scheme_version, "locks": dict(sorted(lockfile.locks.items()))}
+    data = {
+        "scheme_version": lockfile.scheme_version,
+        "locks": dict(sorted(lockfile.locks.items())),
+    }
     return json.dumps(data, indent=2) + "\n"
 
 

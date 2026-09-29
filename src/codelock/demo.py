@@ -9,7 +9,7 @@ from codelock import ops, store
 from codelock.adapters import claude_hook
 from codelock.core.types import Lockfile
 
-SAMPLE = '''\
+SAMPLE = """\
 # @lock
 def parse_config(text: str) -> dict:
     pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line)
@@ -18,13 +18,13 @@ def parse_config(text: str) -> dict:
 
 def greet(name: str) -> str:
     return f"hello {name}"
-'''
+"""
 
 EDITS = [
     (
         "agent edits the locked parse_config",
-        'return {k.strip(): v.strip() for k, v in pairs}',
-        'return {k.lower(): v for k, v in pairs}',
+        "return {k.strip(): v.strip() for k, v in pairs}",
+        "return {k.lower(): v for k, v in pairs}",
     ),
     (
         "agent edits the unlocked greet",

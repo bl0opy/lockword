@@ -110,7 +110,9 @@ def lock(symbol: Annotated[str, typer.Argument(help="path/to/file.py::Symbol")])
         fail(f"could not hash {symbol}: {e}")
     if digest is None:
         fail(f"{symbol_id} not found")
-    store.save_lockfile(repo, Lockfile(lockfile.scheme_version, {**lockfile.locks, symbol_id: digest}))
+    store.save_lockfile(
+        repo, Lockfile(lockfile.scheme_version, {**lockfile.locks, symbol_id: digest})
+    )
     typer.echo(f"locked {symbol_id}")
 
 

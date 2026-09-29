@@ -88,7 +88,8 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
     if rel in PROTECTED_PATHS:
         return _block(
             stderr,
-            f"codelock: {rel} is managed by the human via the codelock CLI; agents may not edit it.",
+            f"codelock: {rel} is managed by the human via the codelock CLI; "
+            "agents may not edit it.",
         )
     if not rel.endswith(SOURCE_SUFFIX):
         return ALLOW

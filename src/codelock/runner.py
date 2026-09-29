@@ -29,7 +29,5 @@ def safe_check(change: FileChange, lockfile: Lockfile, scope: Scope) -> Verdict:
 
 
 def check_all(changes: list[FileChange], lockfile: Lockfile, scope: Scope) -> Verdict:
-    violations = [
-        v for change in changes for v in safe_check(change, lockfile, scope).violations
-    ]
+    violations = [v for change in changes for v in safe_check(change, lockfile, scope).violations]
     return Verdict(ok=not violations, violations=violations)

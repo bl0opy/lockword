@@ -44,7 +44,4 @@ def collect(root: Path) -> tuple[list[FileChange], list[str]]:
 
 
 def lock_state(root: Path):
-    return (
-        store.parse_lockfile(gitutil.show_staged(root, LOCKFILE_NAME)),
-        store.parse_scope((root / SCOPE_PATH).read_text() if (root / SCOPE_PATH).exists() else None),
-    )
+    return store.parse_lockfile(gitutil.show_staged(root, LOCKFILE_NAME)), store.load_scope(root)
