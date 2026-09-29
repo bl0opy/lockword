@@ -1,0 +1,308 @@
+import io
+import json
+
+import pytest
+
+from codelock import store
+from codelock.adapters import ci, claude_hook, precommit
+from codelock.config import HOOK_COMMAND, LOCKFILE_NAME
+from codelock.core.types import Lockfile, Scope, Verdict
+from codelock.runner import FileChange, check_all, safe_check
+from tests.conftest import commit_all, git
+from tests.fakes import fake_extract_symbols, fake_symbol_hash
+
+SOURCE = "def locked():\n    return 1\n\n\ndef free():\n    return 2\n"
+
+
+def run_hook(payload) -> tuple[int, str, str]:
+    stdin = io.StringIO(payload if isinstance(payload, str) else json.dumps(payload))
+    stdout, stderr = io.StringIO(), io.StringIO()
+    code = claude_hook.run(stdin, stdout, stderr)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+def lock(root, path, name):
+    source = (root / path).read_text()
+    symbol = fake_extract_symbols(source, path)[f"{path}::{name}"]
+    current = store.load_lockfile(root)
+    locks = {**current.locks, symbol.id: fake_symbol_hash(source, symbol)}
+    store.save_lockfile(root, Lockfile(current.scheme_version, locks))
+
+
+def edit_payload(root, old, new, tool="Edit", path="app.py", **extra):
+    return {
+        "hook_event_name": "PreToolUse",
+        "cwd": str(root),
+        "tool_name": tool,
+        "tool_input": {
+            "file_path": str(root / path),
+            "old_string": old,
+            "new_string": new,
+            **extra,
+        },
+    }
+
+
+@pytest.fixture
+def app_repo(repo, fake_core):
+    (repo / "app.py").write_text(SOURCE)
+    lock(repo, "app.py", "locked")
+    fake_core.use_simple_policy()
+    return repo
+
+
+# --- runner ---------------------------------------------------------------
+
+
+def test_safe_check_fails_closed_on_exception(fake_core):
+    fake_core.raise_(RuntimeError("kaboom"))
+    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    assert not verdict.ok
+    assert verdict.violations[0].reason == "parse_error"
+    assert "kaboom" in verdict.violations[0].message
+
+
+def test_safe_check_fails_closed_on_stub():
+    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    assert not verdict.ok and "not implemented" in verdict.violations[0].message
+
+
+def test_safe_check_rejects_reasonless_failure(fake_core):
+    fake_core.verdict = Verdict(ok=False)
+    assert safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset())).violations
+
+
+def test_check_all_collects_violations(fake_core):
+    fake_core.reject("a.py::f")
+    changes = [FileChange("a.py", None, ""), FileChange("b.py", None, "")]
+    verdict = check_all(changes, Lockfile(1, {}), Scope(frozenset()))
+    assert not verdict.ok and len(verdict.violations) == 2
+    assert [c["path"] for c in fake_core.calls] == ["a.py", "b.py"]
+
+
+def test_agent_message_lists_violations(fake_core):
+    fake_core.reject("a.py::f", "out_of_scope", "not in scope")
+    message = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    text = message.agent_message()
+    assert "a.py::f [out_of_scope]: not in scope" in text
+    assert "codelock unlock" in text
+
+
+# --- claude hook: edit reconstruction -------------------------------------
+
+
+def test_post_edit_text_variants():
+    assert claude_hook.post_edit_text("Write", {"content": "x"}, "old") == "x"
+    assert claude_hook.post_edit_text("Write", {"file_text": "y"}, None) == "y"
+    edit = {"old_string": "a", "new_string": "b"}
+    assert claude_hook.post_edit_text("Edit", edit, "a c") == "b c"
+    assert claude_hook.post_edit_text("Edit", {"old_str": "a", "new_str": "b"}, "a") == "b"
+    everywhere = {"old_string": "a", "new_string": "b", "replace_all": True}
+    assert claude_hook.post_edit_text("Edit", everywhere, "a a") == "b b"
+    multi = {
+        "edits": [{"old_string": "a", "new_string": "b"}, {"old_string": "b", "new_string": "c"}]
+    }
+    assert claude_hook.post_edit_text("MultiEdit", multi, "a") == "c"
+    assert claude_hook.post_edit_text("Edit", {"old_string": "", "new_string": "n"}, None) == "n"
+
+
+@pytest.mark.parametrize("text", ["zzz", "a a"])
+def test_post_edit_text_mismatch(text):
+    with pytest.raises(claude_hook.EditMismatch):
+        claude_hook.post_edit_text("Edit", {"old_string": "a", "new_string": "b"}, text)
+
+
+# --- claude hook: end to end ----------------------------------------------
+
+
+def test_hook_blocks_edit_to_locked_symbol(app_repo, fake_core):
+    code, _, err = run_hook(edit_payload(app_repo, "return 1", "return 100"))
+    assert code == 2
+    assert "app.py::locked [locked_modified]" in err
+    call = fake_core.calls[-1]
+    assert call["path"] == "app.py" and call["before"] == SOURCE and "return 100" in call["after"]
+
+
+def test_hook_allows_edit_to_free_symbol(app_repo):
+    code, _, err = run_hook(edit_payload(app_repo, "return 2", "return 200"))
+    assert (code, err) == (0, "")
+
+
+def test_hook_multiedit_blocks_if_any_edit_hits_lock(app_repo):
+    payload = edit_payload(app_repo, "", "", tool="MultiEdit")
+    payload["tool_input"] = {
+        "file_path": str(app_repo / "app.py"),
+        "edits": [
+            {"old_string": "return 2", "new_string": "return 3"},
+            {"old_string": "return 1", "new_string": "return 4"},
+        ],
+    }
+    assert run_hook(payload)[0] == 2
+
+
+def test_hook_write_new_file_calls_check_with_none_before(app_repo, fake_core):
+    payload = {
+        "tool_name": "Write",
+        "cwd": str(app_repo),
+        "tool_input": {"file_path": "pkg/new.py", "content": "def f():\n    pass\n"},
+    }
+    assert run_hook(payload)[0] == 0
+    assert fake_core.calls[-1]["before"] is None
+    assert fake_core.calls[-1]["path"] == "pkg/new.py"
+
+
+def test_hook_write_replacing_locked_symbol_blocks(app_repo):
+    payload = {
+        "tool_name": "Write",
+        "cwd": str(app_repo),
+        "tool_input": {"file_path": str(app_repo / "app.py"), "content": "x = 1\n"},
+    }
+    code, _, err = run_hook(payload)
+    assert code == 2 and "locked_removed" in err
+
+
+def test_hook_enforces_scope(app_repo):
+    store.save_scope(app_repo, Scope(frozenset({"app.py::locked"})))
+    code, _, err = run_hook(edit_payload(app_repo, "return 2", "return 200"))
+    assert code == 2 and "out_of_scope" in err
+
+
+def test_hook_skips_non_python(app_repo, fake_core):
+    (app_repo / "README.md").write_text("hi")
+    assert run_hook(edit_payload(app_repo, "hi", "yo", path="README.md"))[0] == 0
+    assert fake_core.calls == []
+
+
+def test_hook_skips_files_outside_repo(app_repo, tmp_path, fake_core):
+    outside = tmp_path / "outside.py"
+    outside.write_text("x = 1\n")
+    payload = edit_payload(app_repo, "x = 1", "x = 2")
+    payload["tool_input"]["file_path"] = str(outside)
+    assert run_hook(payload)[0] == 0
+
+
+@pytest.mark.parametrize("path", [LOCKFILE_NAME, ".codelock/scope"])
+def test_hook_blocks_lock_state_edits(app_repo, path):
+    payload = {"tool_name": "Write", "cwd": str(app_repo)}
+    payload["tool_input"] = {"file_path": str(app_repo / path), "content": "{}"}
+    code, _, err = run_hook(payload)
+    assert code == 2 and "managed by the human" in err
+
+
+def test_hook_allows_mismatched_edit(app_repo, fake_core):
+    assert run_hook(edit_payload(app_repo, "not in file", "x"))[0] == 0
+    assert fake_core.calls == []
+
+
+def test_hook_fails_closed_on_core_error(app_repo, fake_core):
+    fake_core.raise_(RuntimeError("boom"))
+    code, _, err = run_hook(edit_payload(app_repo, "return 2", "return 3"))
+    assert code == 2 and "parse_error" in err
+
+
+def test_hook_fails_closed_on_bad_lockfile(app_repo):
+    (app_repo / LOCKFILE_NAME).write_text("{broken")
+    code, _, err = run_hook(edit_payload(app_repo, "return 2", "return 3"))
+    assert code == 2 and "failing closed" in err
+
+
+def test_hook_fails_closed_on_garbage_stdin():
+    code, _, err = run_hook("not json")
+    assert code == 2 and "could not parse" in err
+
+
+def test_hook_ignores_other_tools(app_repo):
+    assert run_hook({"tool_name": "Read", "tool_input": {"file_path": "app.py"}})[0] == 0
+
+
+def test_hook_bash_warns_on_locked_file(app_repo):
+    command = "sed -i s/1/2/ app.py"
+    payload = {"tool_name": "Bash", "cwd": str(app_repo), "tool_input": {"command": command}}
+    code, out, _ = run_hook(payload)
+    assert code == 0
+    data = json.loads(out)
+    assert "app.py" in data["systemMessage"]
+    assert data["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+
+
+def test_hook_bash_silent_otherwise(app_repo):
+    payload = {"tool_name": "Bash", "cwd": str(app_repo), "tool_input": {"command": "ls -la"}}
+    assert run_hook(payload) == (0, "", "")
+
+
+# --- claude settings ------------------------------------------------------
+
+
+def test_install_settings_merges_and_is_idempotent(tmp_path):
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "x"}]}
+    existing = {"model": "opus", "hooks": {"PreToolUse": [other]}}
+    settings.write_text(json.dumps(existing))
+    claude_hook.install_settings(tmp_path)
+    claude_hook.install_settings(tmp_path)
+    data = json.loads(settings.read_text())
+    assert data["model"] == "opus"
+    entries = data["hooks"]["PreToolUse"]
+    assert len(entries) == 2
+    assert entries[1]["hooks"][0]["command"] == HOOK_COMMAND
+    assert "Edit" in entries[1]["matcher"] and "Bash" in entries[1]["matcher"]
+
+
+# --- pre-commit -----------------------------------------------------------
+
+
+def test_precommit_install(repo):
+    message = precommit.install(repo)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    assert "installed" in message
+    assert "codelock check --staged" in hook.read_text()
+    assert hook.stat().st_mode & 0o111
+    assert "already" in precommit.install(repo)
+
+
+def test_precommit_install_leaves_foreign_hook(repo):
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\nmake lint\n")
+    assert "not modified" in precommit.install(repo)
+    assert hook.read_text() == "#!/bin/sh\nmake lint\n"
+
+
+def test_precommit_collect_staged_vs_head(app_repo):
+    commit_all(app_repo)
+    (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
+    (app_repo / "unstaged.py").write_text("x = 1\n")
+    git(app_repo, "add", "app.py")
+    changes, warnings = precommit.collect(app_repo)
+    assert [c.path for c in changes] == ["app.py"]
+    assert changes[0].before == SOURCE and "return 9" in changes[0].after
+    assert warnings == []
+
+
+def test_precommit_collect_deleted_file_and_lockfile_warning(app_repo):
+    commit_all(app_repo)
+    git(app_repo, "rm", "-q", "app.py")
+    store.save_lockfile(app_repo, Lockfile(1, {}))
+    git(app_repo, "add", LOCKFILE_NAME)
+    changes, warnings = precommit.collect(app_repo)
+    assert changes == [FileChange("app.py", SOURCE, "")]
+    assert any(LOCKFILE_NAME in w for w in warnings)
+
+
+# --- ci -------------------------------------------------------------------
+
+
+def test_ci_reads_lock_state_from_base(app_repo):
+    commit_all(app_repo)
+    git(app_repo, "checkout", "-q", "-b", "pr")
+    (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
+    store.save_lockfile(app_repo, Lockfile(1, {}))
+    commit_all(app_repo)
+
+    changes, warnings = ci.collect(app_repo, "main")
+    lockfile, _ = ci.lock_state(app_repo, "main")
+    assert "app.py::locked" in lockfile.locks
+    assert [c.path for c in changes] == ["app.py"]
+    assert any(w.startswith("!!!") and LOCKFILE_NAME in w for w in warnings)
+    assert not check_all(changes, lockfile, Scope(frozenset())).ok
