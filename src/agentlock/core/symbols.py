@@ -48,6 +48,8 @@ Decide (write it in the README): nested defs (def inside def) — lockable, or s
 Same locked name twice — error or last wins? Span starts at decorator or at `def`?
 """
 
+from collections import deque
+
 import tree_sitter_python as tspython
 from tree_sitter import Language, Node, Parser
 
@@ -74,7 +76,19 @@ def find_comments(root: Node) -> list[Node]:
 
     Walk the WHOLE tree iteratively (a stack, like show()). Comments can be anywhere.
     """
-    raise NotImplementedError
+    comments = []
+    stack = deque([root])
+
+    while stack:
+        node = stack.pop()
+
+        if node.type == "comment":
+            comments.append(node)
+
+        stack.extend(node.named_children)
+
+    # the stack doesn't visit nodes in file order, so sort by where each comment starts
+    return sorted(comments, key=lambda comment: comment.start_byte)
 
 
 def comment_text(node: Node) -> str:
