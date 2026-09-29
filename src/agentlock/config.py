@@ -3,8 +3,7 @@ import sys
 
 SCHEME_VERSION = 1
 LOCKFILE_NAME = ".agentlock.json"
-SCOPE_PATH = ".agentlock/scope"
-PROTECTED_PATHS = (LOCKFILE_NAME, SCOPE_PATH)
+PROTECTED_PATHS = (LOCKFILE_NAME,)
 MARKER = "# @lock"
 REGION_START = "# @lock-start"  # followed by a name: "# @lock-start db-settings"
 REGION_END = "# @lock-end"

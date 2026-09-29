@@ -6,7 +6,7 @@ import typer
 from agentlock import __version__, gitutil, ops, store
 from agentlock.adapters import branch, claude_hook, precommit
 from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile, Scope, Verdict
+from agentlock.core.types import Lockfile, Verdict
 from agentlock.runner import FileChange, check_all
 
 app = typer.Typer(
@@ -33,11 +33,32 @@ def root() -> Path:
     return gitutil.find_root()
 
 
-def load_state(repo: Path) -> tuple[Lockfile, Scope]:
+def load_lockfile(repo: Path) -> Lockfile:
     try:
-        return store.load_lockfile(repo), store.load_scope(repo)
+        return store.load_lockfile(repo)
     except store.StoreError as e:
         fail(str(e))
+
+
+def scan(repo: Path) -> dict[str, str]:
+    try:
+        return ops.scan_locked(repo)
+    except NotImplementedError:
+        fail(CORE_MISSING)
+    except Exception as e:
+        fail(f"could not scan for locks: {e}")
+
+
+def write_locks(repo: Path, current: dict[str, str]) -> None:
+    old = load_lockfile(repo).locks
+    store.save_lockfile(repo, Lockfile(store.empty_lockfile().scheme_version, current))
+    added = len(current.keys() - old.keys())
+    removed = len(old.keys() - current.keys())
+    updated = sum(old[k] != v for k, v in current.items() if k in old)
+    typer.echo(
+        f"wrote {LOCKFILE_NAME}: {len(current)} lock(s) "
+        f"({added} added, {updated} updated, {removed} removed)"
+    )
 
 
 def report(verdict: Verdict, checked: int) -> None:
@@ -71,18 +92,14 @@ def init(
         bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hook.")
     ] = True,
 ) -> None:
-    """Create the lockfile, lock `# @lock` symbols, and install enforcement hooks."""
+    """Lock every `# @lock` symbol and install the pre-commit and Claude Code hooks."""
     repo = root()
-    lockfile, _ = load_state(repo)
     try:
-        marked = ops.scan_marked(repo)
+        write_locks(repo, ops.scan_locked(repo))
     except NotImplementedError:
-        marked = {}
-        warn(f"{CORE_MISSING}; skipping `# @lock` scan")
+        warn(f"{CORE_MISSING}; lockfile not written")
     except Exception as e:
-        fail(f"could not scan markers: {e}")
-    store.save_lockfile(repo, Lockfile(lockfile.scheme_version, {**lockfile.locks, **marked}))
-    typer.echo(f"wrote {LOCKFILE_NAME} ({len(lockfile.locks | marked)} lock(s))")
+        fail(f"could not scan for locks: {e}")
 
     try:
         typer.echo(precommit.install(repo))
@@ -92,103 +109,17 @@ def init(
     if claude:
         typer.echo(claude_hook.install_settings(repo))
 
-    typer.echo("\nnext: mark code with `# @lock`, or `agentlock lock path.py::Symbol`")
+    typer.echo("\nnext: mark code with `# @lock`, then run `agentlock sync`")
 
 
 @app.command()
-def lock(symbol: Annotated[str, typer.Argument(help="path/to/file.py::Symbol")]) -> None:
-    """Lock a symbol."""
+def sync() -> None:
+    """Rewrite the lockfile from the `# @lock` markers in your code.
+
+    Run after adding or removing markers, or after editing locked code yourself.
+    """
     repo = root()
-    lockfile, _ = load_state(repo)
-    try:
-        symbol_id = ops.normalize_id(repo, symbol)
-        digest = ops.current_hash(repo, symbol_id)
-    except ops.OpsError as e:
-        fail(str(e))
-    except NotImplementedError:
-        fail(CORE_MISSING)
-    except Exception as e:
-        fail(f"could not hash {symbol}: {e}")
-    if digest is None:
-        fail(f"{symbol_id} not found")
-    store.save_lockfile(
-        repo, Lockfile(lockfile.scheme_version, {**lockfile.locks, symbol_id: digest})
-    )
-    typer.echo(f"locked {symbol_id}")
-
-
-@app.command()
-def unlock(symbol: Annotated[str, typer.Argument(help="path/to/file.py::Symbol")]) -> None:
-    """Unlock a symbol."""
-    repo = root()
-    lockfile, _ = load_state(repo)
-    try:
-        symbol_id = ops.normalize_id(repo, symbol)
-    except ops.OpsError as e:
-        fail(str(e))
-    if symbol_id not in lockfile.locks:
-        fail(f"{symbol_id} is not locked")
-    locks = {k: v for k, v in lockfile.locks.items() if k != symbol_id}
-    store.save_lockfile(repo, Lockfile(lockfile.scheme_version, locks))
-    typer.echo(f"unlocked {symbol_id}")
-    path = repo / symbol_id.split("::", 1)[0]
-    if path.exists() and "@lock" in path.read_text():
-        warn("if this symbol has a `# @lock` marker, remove it too or it will be relocked")
-
-
-@app.command()
-def relock() -> None:
-    """Recompute hashes for all current locks (after an intentional human edit)."""
-    repo = root()
-    lockfile, _ = load_state(repo)
-    locks, missing = {}, []
-    for symbol_id in lockfile.locks:
-        try:
-            digest = ops.current_hash(repo, symbol_id)
-        except NotImplementedError:
-            fail(CORE_MISSING)
-        except Exception as e:
-            fail(f"could not hash {symbol_id}: {e}")
-        if digest is None:
-            missing.append(symbol_id)
-        else:
-            locks[symbol_id] = digest
-    if missing:
-        fail("locked symbols not found (unlock them first): " + ", ".join(missing))
-    changed = sum(lockfile.locks[k] != v for k, v in locks.items())
-    store.save_lockfile(repo, Lockfile(lockfile.scheme_version, locks))
-    typer.echo(f"relocked {len(locks)} symbol(s), {changed} hash(es) updated")
-
-
-@app.command()
-def scope(
-    symbols: Annotated[
-        list[str] | None, typer.Argument(help="Symbols allowed to change: name or path::Symbol")
-    ] = None,
-    clear: Annotated[bool, typer.Option("--clear", help="Remove the active scope.")] = False,
-    show: Annotated[bool, typer.Option("--show", help="Print the active scope.")] = False,
-) -> None:
-    """Restrict changes to the given symbols until `agentlock scope --clear`."""
-    repo = root()
-    if clear:
-        store.save_scope(repo, Scope(frozenset()))
-        typer.echo("scope cleared")
-        return
-    if show or not symbols:
-        _, current = load_state(repo)
-        if not current.allowed:
-            typer.echo("no active scope")
-        for symbol_id in sorted(current.allowed):
-            typer.echo(symbol_id)
-        return
-    try:
-        ids = ops.resolve_names(repo, symbols)
-    except ops.OpsError as e:
-        fail(str(e))
-    except NotImplementedError:
-        fail(f"{CORE_MISSING}; pass full path::Symbol ids instead")
-    store.save_scope(repo, Scope(frozenset(ids)))
-    typer.echo(f"scope set: {', '.join(sorted(ids))}")
+    write_locks(repo, scan(repo))
 
 
 @app.command()
@@ -199,7 +130,7 @@ def check(
         str | None, typer.Option("--base", help="Check this branch vs its merge base with a ref.")
     ] = None,
 ) -> None:
-    """Check changes against locks and scope."""
+    """Check changes against the lockfile."""
     if sum([bool(files), staged, base is not None]) > 1:
         fail("use only one of --staged, --base, or file arguments")
     repo = root()
@@ -207,20 +138,20 @@ def check(
     try:
         if staged:
             changes, warnings = precommit.collect(repo)
-            lockfile, current_scope = precommit.lock_state(repo)
+            lockfile = precommit.lock_state(repo)
         elif base is not None:
             changes, warnings = branch.collect(repo, base)
-            lockfile, current_scope = branch.lock_state(repo, base)
+            lockfile = branch.lock_state(repo, base)
         else:
             changes = collect_working(repo, files)
-            lockfile, current_scope = load_state(repo)
+            lockfile = load_lockfile(repo)
     except gitutil.GitError as e:
         fail(str(e))
     except store.StoreError as e:
         fail(str(e))
     for message in warnings:
         warn(message)
-    report(check_all(changes, lockfile, current_scope), len(changes))
+    report(check_all(changes, lockfile), len(changes))
 
 
 def collect_working(repo: Path, files: list[Path] | None) -> list[FileChange]:
@@ -246,32 +177,23 @@ def collect_working(repo: Path, files: list[Path] | None) -> list[FileChange]:
 
 @app.command()
 def status() -> None:
-    """List locks, the active scope, and locks whose code has changed."""
+    """Compare the lockfile with the `# @lock` markers currently in your code."""
     repo = root()
-    lockfile, current_scope = load_state(repo)
-    if not lockfile.locks:
-        typer.echo("no locks")
-    core_ok = True
-    for symbol_id, digest in sorted(lockfile.locks.items()):
-        if not core_ok:
-            state = "?"
+    locked = load_lockfile(repo).locks
+    current = scan(repo)
+    if not locked and not current:
+        typer.echo("no locks — mark code with `# @lock`")
+        return
+    for symbol_id in sorted(locked.keys() | current.keys()):
+        if symbol_id not in current:
+            state = "missing"
+        elif symbol_id not in locked:
+            state = "unsynced"
         else:
-            try:
-                now = ops.current_hash(repo, symbol_id)
-                state = "missing" if now is None else ("ok" if now == digest else "modified")
-            except NotImplementedError:
-                core_ok, state = False, "?"
-            except Exception as e:
-                state = f"error: {e}"
+            state = "ok" if locked[symbol_id] == current[symbol_id] else "modified"
         typer.echo(f"  {state:<9} {symbol_id}")
-    if not core_ok:
-        warn(f"{CORE_MISSING}; lock states unknown")
-    if current_scope.allowed:
-        typer.echo("scope:")
-        for symbol_id in sorted(current_scope.allowed):
-            typer.echo(f"  {symbol_id}")
-    else:
-        typer.echo("scope: none")
+    if locked != current:
+        typer.echo("run `agentlock sync` if these changes are yours")
 
 
 @app.command()

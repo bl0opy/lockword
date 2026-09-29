@@ -3,13 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from agentlock.core import markers, normalize, policy, symbols
-from tests.fakes import (
-    FakeChecker,
-    fake_extract_symbols,
-    fake_find_marked_symbols,
-    fake_symbol_hash,
-)
+from agentlock.core import normalize, policy, symbols
+from tests.fakes import FakeChecker, fake_extract_symbols, fake_symbol_hash
 
 
 @pytest.hookimpl(wrapper=True)
@@ -27,7 +22,6 @@ def fake_core(monkeypatch) -> FakeChecker:
     checker = FakeChecker()
     monkeypatch.setattr(policy, "check", checker)
     monkeypatch.setattr(symbols, "extract_symbols", fake_extract_symbols)
-    monkeypatch.setattr(markers, "find_marked_symbols", fake_find_marked_symbols)
     monkeypatch.setattr(normalize, "symbol_hash", fake_symbol_hash)
     return checker
 

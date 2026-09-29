@@ -5,8 +5,7 @@ from typer.testing import CliRunner
 
 from agentlock import store
 from agentlock.cli import app
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile, Scope
+from agentlock.core.types import Lockfile
 from tests.conftest import commit_all, git
 
 runner = CliRunner()
@@ -18,6 +17,7 @@ def parse_config(text):
 
 
 class Client:
+    # @lock
     def send(self):
         return 1
 
@@ -27,7 +27,15 @@ class Client:
 
 def greet(name):
     return f"hello {name}"
+
+
+# @lock-start db
+HOST = "prod"
+# @lock-end
 """
+
+LOCKED = {"app.py::parse_config", "app.py::Client.send", "app.py::@db"}
+EDIT_LOCKED = ('split("=")', 'split(":")')
 
 
 def cli(*args: str, input: str | None = None):
@@ -45,15 +53,21 @@ def locks(root) -> dict:
     return store.load_lockfile(root).locks
 
 
+def edit(root, old: str, new: str) -> None:
+    path = root / "app.py"
+    path.write_text(path.read_text().replace(old, new))
+
+
 def test_version_and_help():
     assert "agentlock" in cli("--version").output
-    assert "scope" in cli("--help").output
+    output = cli("--help").output
+    assert "sync" in output and "scope" not in output
 
 
 def test_init_locks_markers_and_installs_hooks(project):
     result = cli("init")
     assert result.exit_code == 0, result.output
-    assert set(locks(project)) == {"app.py::parse_config"}
+    assert set(locks(project)) == LOCKED
     assert (project / ".git" / "hooks" / "pre-commit").exists()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
@@ -66,109 +80,69 @@ def test_init_no_claude(project):
     assert not (project / ".claude").exists()
 
 
-def test_init_preserves_existing_locks(project):
-    cli("lock", "app.py::greet")
-    cli("init")
-    assert set(locks(project)) == {"app.py::parse_config", "app.py::greet"}
-
-
-def test_init_without_core_still_writes_lockfile(repo):
+def test_init_without_core_still_installs_hooks(repo):
     (repo / "app.py").write_text(SOURCE)
     result = cli("init")
     assert result.exit_code == 0
-    assert (repo / LOCKFILE_NAME).exists()
     assert "not implemented" in result.output
+    assert (repo / ".git" / "hooks" / "pre-commit").exists()
 
 
-def test_lock_and_unlock(project):
-    result = cli("lock", "app.py::Client.send")
-    assert result.exit_code == 0, result.output
-    assert "app.py::Client.send" in locks(project)
-    assert cli("unlock", "app.py::Client.send").exit_code == 0
-    assert locks(project) == {}
+def test_sync_tracks_marker_changes(project):
+    cli("init")
+    edit(project, "def greet", "# @lock\ndef greet")
+    edit(project, "# @lock\ndef parse_config", "def parse_config")
+    result = cli("sync")
+    assert result.exit_code == 0
+    assert "1 added" in result.output and "1 removed" in result.output
+    assert set(locks(project)) == LOCKED - {"app.py::parse_config"} | {"app.py::greet"}
 
 
-def test_lock_from_subdirectory_uses_repo_relative_ids(project, monkeypatch):
-    pkg = project / "pkg"
-    pkg.mkdir()
-    (pkg / "mod.py").write_text("def f():\n    pass\n")
-    monkeypatch.chdir(pkg)
-    assert cli("lock", "mod.py::f").exit_code == 0
-    assert "pkg/mod.py::f" in locks(project)
+def test_sync_after_human_edit_updates_hash(project):
+    cli("init")
+    before = locks(project)["app.py::parse_config"]
+    edit(project, *EDIT_LOCKED)
+    result = cli("sync")
+    assert "1 updated" in result.output
+    assert locks(project)["app.py::parse_config"] != before
 
 
-@pytest.mark.parametrize("arg", ["app.py::missing", "nope.py::f", "no-separator"])
-def test_lock_errors(project, arg):
-    result = cli("lock", arg)
-    assert result.exit_code == 1
-    assert locks(project) == {}
-
-
-def test_lock_without_core_errors(repo):
+def test_sync_without_core_errors(repo):
     (repo / "app.py").write_text(SOURCE)
-    result = cli("lock", "app.py::greet")
+    result = cli("sync")
     assert result.exit_code == 1 and "not implemented" in result.output
 
 
-def test_unlock_not_locked(project):
-    assert cli("unlock", "app.py::greet").exit_code == 1
-
-
-def test_relock_updates_hash(project):
-    cli("lock", "app.py::greet")
-    before = locks(project)["app.py::greet"]
-    (project / "app.py").write_text(SOURCE.replace("hello", "hi"))
-    result = cli("relock")
-    assert result.exit_code == 0 and "1 hash(es) updated" in result.output
-    assert locks(project)["app.py::greet"] != before
-
-
-def test_relock_fails_for_missing_symbol(project):
-    cli("lock", "app.py::greet")
-    (project / "app.py").write_text("x = 1\n")
-    result = cli("relock")
-    assert result.exit_code == 1 and "app.py::greet" in result.output
-
-
-def test_scope_set_show_clear(project):
-    result = cli("scope", "parse_config", "Client.send", "app.py::greet")
-    assert result.exit_code == 0, result.output
-    expected = {"app.py::parse_config", "app.py::Client.send", "app.py::greet"}
-    assert store.load_scope(project).allowed == expected
-    assert "app.py::Client.send" in cli("scope", "--show").output
-    assert cli("scope", "--clear").exit_code == 0
-    assert store.load_scope(project) == Scope(frozenset())
-    assert "no active scope" in cli("scope").output
-
-
-def test_scope_method_short_name(project):
-    assert cli("scope", "send").exit_code == 0
-    assert store.load_scope(project).allowed == {"app.py::Client.send"}
-
-
-def test_scope_unknown_and_ambiguous(project):
-    (project / "other.py").write_text("def greet():\n    pass\n")
-    assert "no symbol" in cli("scope", "nothing").output
-    result = cli("scope", "greet")
-    assert result.exit_code == 1 and "ambiguous" in result.output
+def test_sync_reports_broken_region(project):
+    edit(project, "# @lock-end\n", "")
+    result = cli("sync")
+    assert result.exit_code == 1 and "unclosed region" in result.output
 
 
 def test_check_working_tree(project):
     cli("init")
     commit_all(project)
-    (project / "app.py").write_text(SOURCE.replace("hello", "hi"))
+    edit(project, "hello", "hi")
     assert cli("check").exit_code == 0
 
-    (project / "app.py").write_text(SOURCE.replace('split("=")', 'split(":")'))
+    edit(project, *EDIT_LOCKED)
     result = cli("check")
     assert result.exit_code == 1
     assert "app.py::parse_config [locked_modified]" in result.output
 
 
+def test_check_region(project):
+    cli("init")
+    commit_all(project)
+    edit(project, '"prod"', '"dev"')
+    result = cli("check")
+    assert result.exit_code == 1 and "app.py::@db [locked_modified]" in result.output
+
+
 def test_check_explicit_files(project, fake_core):
     cli("init")
     commit_all(project)
-    (project / "app.py").write_text(SOURCE.replace('split("=")', 'split(":")'))
+    edit(project, *EDIT_LOCKED)
     assert cli("check", "app.py").exit_code == 1
     assert fake_core.calls[-1]["before"] == SOURCE
 
@@ -176,18 +150,28 @@ def test_check_explicit_files(project, fake_core):
 def test_check_staged(project):
     cli("init")
     commit_all(project)
-    (project / "app.py").write_text(SOURCE.replace('split("=")', 'split(":")'))
+    edit(project, *EDIT_LOCKED)
     assert cli("check", "--staged").exit_code == 0
     git(project, "add", "app.py")
     assert cli("check", "--staged").exit_code == 1
 
 
-def test_check_base_ignores_lockfile_edit_in_pr(project):
+def test_check_staged_accepts_human_edit_with_sync(project):
     cli("init")
     commit_all(project)
-    git(project, "checkout", "-q", "-b", "pr")
-    cli("unlock", "app.py::parse_config")
-    (project / "app.py").write_text(SOURCE.replace('split("=")', 'split(":")'))
+    edit(project, *EDIT_LOCKED)
+    cli("sync")
+    git(project, "add", "-A")
+    result = cli("check", "--staged")
+    assert result.exit_code == 0 and "staged" in result.output
+
+
+def test_check_base_ignores_lockfile_edit_on_branch(project):
+    cli("init")
+    commit_all(project)
+    git(project, "checkout", "-q", "-b", "feature")
+    edit(project, *EDIT_LOCKED)
+    cli("sync")
     commit_all(project)
     result = cli("check", "--base", "main")
     assert result.exit_code == 1
@@ -206,21 +190,26 @@ def test_check_fails_closed_without_core(repo):
 
 def test_status(project):
     cli("init")
-    cli("lock", "app.py::greet")
-    cli("lock", "app.py::Client.close")
-    cli("scope", "app.py::greet")
-    (project / "app.py").write_text(SOURCE.replace("hello", "hi").replace("return 2", "pass"))
+    edit(project, *EDIT_LOCKED)
+    edit(project, "def greet", "# @lock\ndef greet")
+    edit(project, "    # @lock\n    def send", "    def send")
     output = cli("status").output
-    assert "ok        app.py::parse_config" in output
-    assert "modified  app.py::greet" in output
-    assert "scope:\n  app.py::greet" in output
+    assert "modified  app.py::parse_config" in output
+    assert "unsynced  app.py::greet" in output
+    assert "missing   app.py::Client.send" in output
+    assert "ok        app.py::@db" in output
+    assert "agentlock sync" in output
+
+
+def test_status_no_locks(repo, fake_core):
+    assert "no locks" in cli("status").output
 
 
 def test_status_without_core(repo):
-    (repo / "a.py").write_text("def f():\n    pass\n")
     store.save_lockfile(repo, Lockfile(1, {"a.py::f": "x"}))
+    (repo / "a.py").write_text("def f():\n    pass\n")
     result = cli("status")
-    assert result.exit_code == 0 and "?" in result.output and "scope: none" in result.output
+    assert result.exit_code == 1 and "not implemented" in result.output
 
 
 def test_hook_claude_command(project):
@@ -230,8 +219,8 @@ def test_hook_claude_command(project):
         "cwd": str(project),
         "tool_input": {
             "file_path": str(project / "app.py"),
-            "old_string": 'split("=")',
-            "new_string": 'split(":")',
+            "old_string": EDIT_LOCKED[0],
+            "new_string": EDIT_LOCKED[1],
         },
     }
     result = cli("hook", "claude", input=json.dumps(payload))

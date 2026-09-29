@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-SymbolId = (
-    str  # "path/to/file.py::Class.method" or "path/to/file.py::@region-name" — repo-relative, POSIX
-)
+# "path/to/file.py::Class.method" or "path/to/file.py::@region-name" — repo-relative, POSIX
+SymbolId = str
 
 
 class ParseError(Exception):
@@ -23,7 +22,6 @@ class Symbol:
     id: SymbolId
     kind: Literal["function", "class", "method", "region"]
     span: Span
-    locked_by_marker: bool
 
 
 @dataclass(frozen=True)
@@ -33,24 +31,15 @@ class Lockfile:
 
 
 @dataclass(frozen=True)
-class Scope:
-    allowed: frozenset[SymbolId]  # empty = no active scope
-
-
-@dataclass(frozen=True)
 class Violation:
     symbol: SymbolId
-    reason: Literal[
-        "locked_modified", "locked_removed", "out_of_scope", "parse_error", "marker_removed"
-    ]
+    reason: Literal["locked_modified", "locked_removed", "parse_error"]
     message: str  # human/agent-readable
 
 
 _REASON_HINTS = {
     "locked_modified": "locked symbols are read-only; revert your changes to them",
-    "locked_removed": "locked symbols must not be deleted or renamed",
-    "marker_removed": "`# @lock` markers must not be removed",
-    "out_of_scope": "only symbols in the current task scope may change",
+    "locked_removed": "locked symbols and their `# @lock` markers must not be removed or renamed",
     "parse_error": "the resulting file could not be verified; agentlock fails closed",
 }
 
@@ -69,7 +58,7 @@ class Verdict:
         reasons = dict.fromkeys(v.reason for v in self.violations)
         lines += [f"Note: {_REASON_HINTS[r]}." for r in reasons if r in _REASON_HINTS]
         lines.append(
-            "Do not try to work around this. If the change is required, ask the human to run "
-            "`agentlock unlock <id>` or widen the scope with `agentlock scope`."
+            "Do not try to work around this. If the change is required, ask the human to make "
+            "it themselves."
         )
         return "\n".join(lines)

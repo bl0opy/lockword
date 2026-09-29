@@ -101,11 +101,11 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
         return ALLOW  # the tool itself will reject this edit; nothing would be written
 
     try:
-        lockfile, scope = store.load_lockfile(root), store.load_scope(root)
+        lockfile = store.load_lockfile(root)
     except store.StoreError as e:
         return _block(stderr, f"agentlock: cannot read lock state, failing closed: {e}")
 
-    verdict = safe_check(FileChange(rel, current, after), lockfile, scope)
+    verdict = safe_check(FileChange(rel, current, after), lockfile)
     if verdict.ok:
         return ALLOW
     return _block(stderr, verdict.agent_message())

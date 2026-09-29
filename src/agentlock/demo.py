@@ -56,7 +56,7 @@ def run_demo(keep: bool = False) -> int:
         _git(root, "init", "-q")
         (root / "app.py").write_text(SAMPLE)
         try:
-            locks = ops.scan_marked(root)
+            locks = ops.scan_locked(root)
         except NotImplementedError:
             print("demo needs the agentlock core (src/agentlock/core) to be implemented first")
             return 1

@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from agentlock.config import SCHEME_VERSION
-from agentlock.core import diff, normalize, policy, symbols
-from agentlock.core.types import Lockfile, Scope
+from agentlock.core import normalize, policy, symbols
+from agentlock.core.types import Lockfile
 
 CASES_DIR = Path(__file__).parent / "fixtures" / "core"
 CASES = sorted(p for p in CASES_DIR.iterdir() if p.is_dir()) if CASES_DIR.exists() else []
@@ -30,16 +30,15 @@ def test_core_case(case: Path):
     path = config.get("path", "mod.py")
 
     locks = {}
-    if config.get("locks"):
-        extracted = symbols.extract_symbols(before or "", path)
-        locks = {s: normalize.symbol_hash(before or "", extracted[s]) for s in config["locks"]}
+    if before is not None and config.get("sync", True):
+        extracted = symbols.extract_symbols(before, path)
+        locks = {i: normalize.symbol_hash(before, sym) for i, sym in extracted.items()}
     lockfile = Lockfile(SCHEME_VERSION, locks)
-    scope = Scope(frozenset(config.get("scope", [])))
 
-    if "changed" in expected:
-        assert diff.changed_symbols(before or "", after, path) == set(expected["changed"])
+    if "symbols" in expected:
+        assert set(symbols.extract_symbols(after, path)) == set(expected["symbols"])
 
-    verdict = policy.check(before, after, path, lockfile, scope)
+    verdict = policy.check(before, after, path, lockfile)
     actual = {(v.symbol, v.reason) for v in verdict.violations}
     wanted = {(v["symbol"], v["reason"]) for v in expected.get("violations", [])}
     assert actual == wanted

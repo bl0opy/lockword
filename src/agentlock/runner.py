@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from agentlock.core import policy
-from agentlock.core.types import Lockfile, Scope, Verdict, Violation
+from agentlock.core.types import Lockfile, Verdict, Violation
 
 
 @dataclass(frozen=True)
@@ -11,10 +11,10 @@ class FileChange:
     after: str
 
 
-def safe_check(change: FileChange, lockfile: Lockfile, scope: Scope) -> Verdict:
+def safe_check(change: FileChange, lockfile: Lockfile) -> Verdict:
     """Call the core, failing closed: any exception becomes a parse_error violation."""
     try:
-        verdict = policy.check(change.before, change.after, change.path, lockfile, scope)
+        verdict = policy.check(change.before, change.after, change.path, lockfile)
     except Exception as e:
         detail = "core not implemented" if isinstance(e, NotImplementedError) else repr(e)
         message = f"agentlock could not verify {change.path}: {detail}"
@@ -28,6 +28,6 @@ def safe_check(change: FileChange, lockfile: Lockfile, scope: Scope) -> Verdict:
     return verdict
 
 
-def check_all(changes: list[FileChange], lockfile: Lockfile, scope: Scope) -> Verdict:
-    violations = [v for change in changes for v in safe_check(change, lockfile, scope).violations]
+def check_all(changes: list[FileChange], lockfile: Lockfile) -> Verdict:
+    violations = [v for change in changes for v in safe_check(change, lockfile).violations]
     return Verdict(ok=not violations, violations=violations)

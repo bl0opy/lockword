@@ -3,14 +3,13 @@ import json
 import pytest
 
 from agentlock import gitutil, store
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION, SCOPE_PATH
-from agentlock.core.types import Lockfile, Scope
+from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
+from agentlock.core.types import Lockfile
 from tests.conftest import commit_all, git
 
 
-def test_missing_files_give_empty_defaults(tmp_path):
+def test_missing_lockfile_gives_empty_default(tmp_path):
     assert store.load_lockfile(tmp_path) == Lockfile(SCHEME_VERSION, {})
-    assert store.load_scope(tmp_path) == Scope(frozenset())
 
 
 def test_lockfile_roundtrip_is_stable(tmp_path):
@@ -34,19 +33,6 @@ def test_invalid_lockfile_raises(tmp_path):
 def test_wrong_scheme_version_raises():
     with pytest.raises(store.StoreError, match="scheme"):
         store.parse_lockfile(json.dumps({"scheme_version": 999, "locks": {}}))
-
-
-def test_scope_roundtrip_and_clear(tmp_path):
-    scope = Scope(frozenset({"b.py::f", "a.py::g"}))
-    store.save_scope(tmp_path, scope)
-    assert (tmp_path / SCOPE_PATH).read_text() == "a.py::g\nb.py::f\n"
-    assert store.load_scope(tmp_path) == scope
-    store.save_scope(tmp_path, Scope(frozenset()))
-    assert not (tmp_path / SCOPE_PATH).exists()
-
-
-def test_parse_scope_ignores_blanks_and_comments():
-    assert store.parse_scope("# note\n\na.py::f\n").allowed == {"a.py::f"}
 
 
 def test_git_helpers(repo):

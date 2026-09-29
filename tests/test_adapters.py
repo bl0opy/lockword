@@ -6,12 +6,12 @@ import pytest
 from agentlock import store
 from agentlock.adapters import branch, claude_hook, precommit
 from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile, Scope, Verdict
+from agentlock.core.types import Lockfile, Verdict
 from agentlock.runner import FileChange, check_all, safe_check
 from tests.conftest import commit_all, git
 from tests.fakes import fake_extract_symbols, fake_symbol_hash
 
-SOURCE = "def locked():\n    return 1\n\n\ndef free():\n    return 2\n"
+SOURCE = "# @lock\ndef locked():\n    return 1\n\n\ndef free():\n    return 2\n"
 
 
 def run_hook(payload) -> tuple[int, str, str]:
@@ -56,36 +56,36 @@ def app_repo(repo, fake_core):
 
 def test_safe_check_fails_closed_on_exception(fake_core):
     fake_core.raise_(RuntimeError("kaboom"))
-    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}))
     assert not verdict.ok
     assert verdict.violations[0].reason == "parse_error"
     assert "kaboom" in verdict.violations[0].message
 
 
 def test_safe_check_fails_closed_on_stub():
-    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}))
     assert not verdict.ok and "not implemented" in verdict.violations[0].message
 
 
 def test_safe_check_rejects_reasonless_failure(fake_core):
     fake_core.verdict = Verdict(ok=False)
-    assert safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset())).violations
+    assert safe_check(FileChange("a.py", None, ""), Lockfile(1, {})).violations
 
 
 def test_check_all_collects_violations(fake_core):
     fake_core.reject("a.py::f")
     changes = [FileChange("a.py", None, ""), FileChange("b.py", None, "")]
-    verdict = check_all(changes, Lockfile(1, {}), Scope(frozenset()))
+    verdict = check_all(changes, Lockfile(1, {}))
     assert not verdict.ok and len(verdict.violations) == 2
     assert [c["path"] for c in fake_core.calls] == ["a.py", "b.py"]
 
 
 def test_agent_message_lists_violations(fake_core):
-    fake_core.reject("a.py::f", "out_of_scope", "not in scope")
-    message = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}), Scope(frozenset()))
+    fake_core.reject("a.py::f", "locked_removed", "gone")
+    message = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}))
     text = message.agent_message()
-    assert "a.py::f [out_of_scope]: not in scope" in text
-    assert "agentlock unlock" in text
+    assert "a.py::f [locked_removed]: gone" in text
+    assert "ask the human" in text
 
 
 # --- claude hook: edit reconstruction -------------------------------------
@@ -161,10 +161,17 @@ def test_hook_write_replacing_locked_symbol_blocks(app_repo):
     assert code == 2 and "locked_removed" in err
 
 
-def test_hook_enforces_scope(app_repo):
-    store.save_scope(app_repo, Scope(frozenset({"app.py::locked"})))
-    code, _, err = run_hook(edit_payload(app_repo, "return 2", "return 200"))
-    assert code == 2 and "out_of_scope" in err
+def test_hook_blocks_marker_removal(app_repo):
+    code, _, err = run_hook(edit_payload(app_repo, "# @lock\n", ""))
+    assert code == 2 and "locked_removed" in err
+
+
+def test_hook_blocks_region_edit(repo, fake_core):
+    (repo / "app.py").write_text("# @lock-start cfg\nHOST = 'prod'\n# @lock-end\n")
+    lock(repo, "app.py", "@cfg")
+    fake_core.use_simple_policy()
+    code, _, err = run_hook(edit_payload(repo, "'prod'", "'dev'"))
+    assert code == 2 and "app.py::@cfg [locked_modified]" in err
 
 
 def test_hook_skips_non_python(app_repo, fake_core):
@@ -181,10 +188,9 @@ def test_hook_skips_files_outside_repo(app_repo, tmp_path, fake_core):
     assert run_hook(payload)[0] == 0
 
 
-@pytest.mark.parametrize("path", [LOCKFILE_NAME, ".agentlock/scope"])
-def test_hook_blocks_lock_state_edits(app_repo, path):
+def test_hook_blocks_lockfile_edits(app_repo):
     payload = {"tool_name": "Write", "cwd": str(app_repo)}
-    payload["tool_input"] = {"file_path": str(app_repo / path), "content": "{}"}
+    payload["tool_input"] = {"file_path": str(app_repo / LOCKFILE_NAME), "content": "{}"}
     code, _, err = run_hook(payload)
     assert code == 2 and "managed by the human" in err
 
@@ -302,11 +308,11 @@ def test_branch_reads_lock_state_from_base(app_repo):
     commit_all(app_repo)
 
     changes, warnings = branch.collect(app_repo, "main")
-    lockfile, _ = branch.lock_state(app_repo, "main")
+    lockfile = branch.lock_state(app_repo, "main")
     assert "app.py::locked" in lockfile.locks
     assert [c.path for c in changes] == ["app.py"]
     assert any(w.startswith("!!!") and LOCKFILE_NAME in w for w in warnings)
-    assert not check_all(changes, lockfile, Scope(frozenset())).ok
+    assert not check_all(changes, lockfile).ok
 
 
 def test_install_settings_refreshes_stale_interpreter(tmp_path):

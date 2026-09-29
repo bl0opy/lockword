@@ -1,4 +1,4 @@
-"""STEP 3/5 — fingerprint a symbol.
+"""STEP 2/3 — fingerprint a locked symbol.
 
 Store a hash, not the code. Re-hash later: same hash = unchanged, different = edited.
 

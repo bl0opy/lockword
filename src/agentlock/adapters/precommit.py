@@ -3,7 +3,8 @@ import stat
 from pathlib import Path
 
 from agentlock import gitutil, store
-from agentlock.config import LOCKFILE_NAME, PRECOMMIT_ARGS, SCOPE_PATH, agentlock_command
+from agentlock.config import LOCKFILE_NAME, PRECOMMIT_ARGS, agentlock_command
+from agentlock.core.types import Lockfile
 from agentlock.runner import FileChange
 
 MARKER_LINE = "# installed by agentlock"
@@ -33,14 +34,10 @@ def collect(root: Path) -> tuple[list[FileChange], list[str]]:
         FileChange(path, gitutil.show_head(root, path), gitutil.show_staged(root, path) or "")
         for path in gitutil.staged_files(root)
     ]
-    staged = set(gitutil.staged_paths(root))
-    warnings = [
-        f"{p} is staged in this commit — lock state changes are enforced as of this commit"
-        for p in (LOCKFILE_NAME, SCOPE_PATH)
-        if p in staged
-    ]
-    return changes, warnings
+    if LOCKFILE_NAME not in gitutil.staged_paths(root):
+        return changes, []
+    return changes, [f"{LOCKFILE_NAME} is staged — its new hashes apply to this commit"]
 
 
-def lock_state(root: Path):
-    return store.parse_lockfile(gitutil.show_staged(root, LOCKFILE_NAME)), store.load_scope(root)
+def lock_state(root: Path) -> Lockfile:
+    return store.parse_lockfile(gitutil.show_staged(root, LOCKFILE_NAME))

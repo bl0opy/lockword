@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION, SCOPE_PATH
-from agentlock.core.types import Lockfile, Scope
+from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
+from agentlock.core.types import Lockfile
 
 
 class StoreError(Exception):
@@ -46,28 +46,3 @@ def load_lockfile(root: Path) -> Lockfile:
 
 def save_lockfile(root: Path, lockfile: Lockfile) -> None:
     (root / LOCKFILE_NAME).write_text(dump_lockfile(lockfile))
-
-
-def parse_scope(text: str | None) -> Scope:
-    if not text:
-        return Scope(allowed=frozenset())
-    ids = (line.strip() for line in text.splitlines())
-    return Scope(allowed=frozenset(i for i in ids if i and not i.startswith("#")))
-
-
-def dump_scope(scope: Scope) -> str:
-    return "".join(f"{symbol}\n" for symbol in sorted(scope.allowed))
-
-
-def load_scope(root: Path) -> Scope:
-    path = root / SCOPE_PATH
-    return parse_scope(path.read_text() if path.exists() else None)
-
-
-def save_scope(root: Path, scope: Scope) -> None:
-    path = root / SCOPE_PATH
-    if not scope.allowed:
-        path.unlink(missing_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dump_scope(scope))
