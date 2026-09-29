@@ -17,35 +17,38 @@ agentlock init
 
 ## 30-second quickstart
 
+Mark what's locked, right in your code:
+
 ```python
 # @lock
 def parse_config(text: str) -> dict: ...
+
+# @lock-start db-settings
+DB_HOST = "prod.internal"
+DB_PORT = 5432
+# @lock-end
 ```
 
 ```bash
-agentlock init                          # hash `# @lock` symbols, install pre-commit + Claude hooks
-agentlock lock src/app.py::Client.send  # lock without a marker
-agentlock scope parse_config            # task mode: only parse_config may change
-agentlock status                        # locks, scope, and any lock whose code drifted
-agentlock scope --clear                 # end the task
+agentlock init      # lock every marker, install pre-commit + Claude hooks
+agentlock status    # ok / modified / missing / unsynced per lock
+agentlock sync      # after adding/removing markers, or editing locked code yourself
 ```
 
-Changed a locked function on purpose? Edit it, then `agentlock relock`.
+Your code is the only source of truth. There's no separate lock/unlock command: add or
+delete `# @lock`, then `agentlock sync`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `agentlock init [--no-claude]` | Create `.agentlock.json`, lock `# @lock` symbols, install the git pre-commit hook and the Claude Code hook (`.claude/settings.json`). Safe to re-run |
-| `agentlock lock <path::Symbol>` | Add a lock |
-| `agentlock unlock <path::Symbol>` | Remove a lock |
-| `agentlock relock` | Re-hash all locks after an intentional human edit |
-| `agentlock scope <Symbol...>` | Only these symbols may change (`--clear`, `--show`) |
-| `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD`. `--base main` checks a whole branch before merging |
-| `agentlock status` | Locks (`ok` / `modified` / `missing`), current scope |
+| `agentlock init [--no-claude]` | Lock every marker, install the git pre-commit hook and the Claude Code hook (`.claude/settings.json`). Safe to re-run |
+| `agentlock sync` | Rewrite `.agentlock.json` from the markers in your code |
+| `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD`. `--base main` checks a whole branch |
+| `agentlock status` | Compare the lockfile with your markers |
 | `agentlock demo` | Temp repo showing a blocked and an allowed agent edit |
 
-Symbol ids look like `path/to/file.py::Class.method`, relative to the repo root.
+Lock ids look like `path/to/file.py::Class.method` or `path/to/file.py::@region-name`.
 
 ## How enforcement works
 
@@ -53,8 +56,8 @@ Two local layers, both calling the same policy check:
 
 1. **Claude Code hook** (`python -m agentlock hook claude`, a `PreToolUse` hook on
    `Edit|MultiEdit|Write|Bash`). Rebuilds the file as it *would* look after the edit, checks it, and
-   exits `2` with a reason the agent can read if the edit touches locked or out-of-scope code. Edits
-   to `.agentlock.json` and `.agentlock/scope` are always blocked. `Bash` commands mentioning locked
+   exits `2` with a reason the agent can read if the edit touches locked code or removes a marker.
+   Edits to `.agentlock.json` are always blocked. `Bash` commands mentioning locked
    files only get a warning.
 2. **git pre-commit** (`agentlock check --staged`) — staged content vs `HEAD`. Catches what the hook
    can't see: shell writes, other AI tools, hand edits. Lock state is read from the index, so a
@@ -77,8 +80,8 @@ A GitHub Action for pull requests exists but is frozen for now — see `frozen/g
 
 ## Design decisions (core)
 
-<!-- Fill in as the core is built: symbol ids for nested defs, decorators/signature in span,
-normalization rules, duplicate names, renames, marker removal, scope + new symbols. -->
+<!-- Fill in as the core is built: decorators in span?, normalization rules, duplicate names,
+marker/blank-line rules, unsynced markers. -->
 
 ## Development
 
