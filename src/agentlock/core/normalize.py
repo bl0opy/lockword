@@ -2,35 +2,30 @@
 
 Store a hash, not the code. Re-hash later: same hash = unchanged, different = edited.
 
-    source = 'def greet(name):   \\n    return name\\n'
-    normalized_text(source, greet)  -> 'def greet(name):\\n    return name'
-    symbol_hash(source, greet)      -> '9f2c4e1a...'  (sha256 hex)
+Normalization rule (SCHEME_VERSION 1): trailing whitespace on each line is ignored, so an
+editor stripping spaces doesn't count as an edit. Everything else — comments, docstrings,
+blank lines, decorators — is part of the fingerprint.
 
-How:
-1. Cut out the text: source.encode()[span.start_byte:span.end_byte].decode()
-2. Normalize: strip trailing whitespace from each line. Start with only that.
-3. Hash: hashlib.sha256(text.encode()).hexdigest()
-
-Works the same for regions — they're just a span.
-
-Decide: anything you normalize away, an AI may change freely.
-    trailing whitespace -> safe to ignore
-    comments            -> AI may edit comments in locked code
-    docstrings          -> AI may rewrite docstrings
-    blank lines         -> AI may add/remove blank lines
-
-If you change these rules later, every existing hash breaks: bump SCHEME_VERSION in
-agentlock/config.py.
+If these rules change, every existing hash breaks: bump SCHEME_VERSION in agentlock/config.py.
 """
+
+import hashlib
 
 from agentlock.core.types import Symbol
 
 
 def normalized_text(source: str, symbol: Symbol) -> str:
-    """The symbol's text after normalization."""
-    raise NotImplementedError
+    """The symbol's text with trailing whitespace removed from every line."""
+    raw = source.encode()[symbol.span.start_byte : symbol.span.end_byte].decode()
+
+    lines = []
+    for line in raw.splitlines():
+        lines.append(line.rstrip())
+
+    return "\n".join(lines)
 
 
 def symbol_hash(source: str, symbol: Symbol) -> str:
     """sha256 hex of normalized_text(source, symbol)."""
-    raise NotImplementedError
+    text = normalized_text(source, symbol)
+    return hashlib.sha256(text.encode()).hexdigest()
