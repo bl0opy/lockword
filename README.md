@@ -1,5 +1,7 @@
 # agentlock
 
+**TL;DR: it's a mutex for agents.**
+
 Lock Python functions, classes, methods and regions so AI coding agents can **read** them but not
 **change** them. Enforcement is deterministic code, not prompting. The only thing in your code is
 a `# @lock` comment.
