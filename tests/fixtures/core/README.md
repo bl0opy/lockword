@@ -1,7 +1,7 @@
 # Core fixture cases
 
 Each subfolder is one case, run against the **real** core by `tests/test_core_fixtures.py`
-(marked `core`; skipped while the stubs raise `NotImplementedError`).
+(marked `core`). Together they are the spec for what the core allows and blocks.
 
 ```
 fixtures/core/
@@ -35,5 +35,6 @@ The lockfile is built from `before.py`, as if `agentlock sync` ran on it.
 - `path` — path used in ids. Default `mod.py`.
 - `sync` — `false` = start with an empty lockfile (marker added but never synced).
 
-Name each case after the one rule it tests: `comment_only_edit_allowed`,
-`marker_removed_blocks`, `region_edit_blocks`, …
+Name each case after the one rule it tests, usually ending in `_allowed` or `_blocks`:
+`whitespace_inside_line_allowed`, `locked_function_shadowed_by_def_blocks`,
+`region_moved_under_if_blocks`, …
