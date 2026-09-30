@@ -53,7 +53,8 @@ delete `# @lock`, then `agentlock sync`.
 | `agentlock init [--no-claude]` | Lock every marker, install the git pre-commit hook and the Claude Code hook (`.claude/settings.json`). Safe to re-run |
 | `agentlock sync` | Rewrite `.agentlock.json` from the markers in your code |
 | `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD`. `--base main` checks a whole branch |
-| `agentlock status` | Compare the lockfile with your markers |
+| `agentlock status` | Compare the lockfile with your markers, and show whether it's sealed |
+| `agentlock seal` / `unseal` | Make `.agentlock.json` system-immutable, or undo it (asks for your password) |
 | `agentlock demo` | Temp repo showing a blocked and an allowed agent edit |
 
 Lock ids look like `path/to/file.py::Class.method` or `path/to/file.py::@region-name`.
@@ -81,6 +82,24 @@ Both hooks are pinned to the Python that ran `agentlock init`, so they work with
 
 Every layer **fails closed**: if the checker errors or can't parse the result, the change is rejected.
 
+### Sealing the lockfile (macOS)
+
+The hook stops ordinary attempts to change `.agentlock.json`, but an agent runs as your user and
+could hide what a shell command does. `agentlock seal` closes that gap: it sets the
+system-immutable flag (`sudo chflags schg`), so nobody can edit, rename, or delete the lockfile
+without your password.
+
+```bash
+agentlock seal      # once, after init
+agentlock sync      # still works: asks for your password, unseals, writes, re-seals
+```
+
+Because the lockfile can't be forged, `agentlock check` and `status` always detect changes to
+locked code, even ones made in ways the hook couldn't see.
+
+Git can't overwrite a sealed file either. If switching branches or pulling would change
+`.agentlock.json`, run `agentlock unseal` first and `agentlock seal` after.
+
 A GitHub Action for pull requests exists but is frozen for now — see `frozen/github/`.
 
 ## Limitations
@@ -91,8 +110,7 @@ A GitHub Action for pull requests exists but is frozen for now — see `frozen/g
   editing what it calls.
 - The shell-command block is pattern matching, not a sandbox. An agent determined to hide what it
   runs (building the filename from pieces, running a script it wrote) can get past it. The agent
-  runs as your user, so nothing local is truly tamper-proof without something it can't do on its
-  own, like your sudo password.
+  runs as your user, so only a sealed lockfile (`agentlock seal`) is truly tamper-proof.
 
 ## Design decisions (core)
 

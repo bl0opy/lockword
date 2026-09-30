@@ -69,3 +69,15 @@ and ask:
 
 Claude can still change locked code through shell commands (`sed -i`, scripts); the hook only
 warns there. The pre-commit hook catches it: try `git commit` afterwards.
+
+## 4. Seal the lockfile (needs your password)
+
+```bash
+agentlock seal                              # sudo chflags schg .agentlock.json
+echo '{}' > .agentlock.json                 # Operation not permitted — even for you
+rm .agentlock.json                          # Operation not permitted
+agentlock status                            # ... .agentlock.json: sealed
+sed -i '' 's/0.065/0.07/' billing.py
+agentlock sync                              # asks for your password, then re-seals
+agentlock unseal                            # before deleting the playground
+```
