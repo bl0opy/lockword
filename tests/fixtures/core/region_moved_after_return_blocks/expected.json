@@ -1,0 +1,11 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::apply_discount@cap",
+      "reason": "locked_modified"
+    }
+  ],
+  "symbols": [
+    "mod.py::apply_discount@cap"
+  ]
+}

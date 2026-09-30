@@ -1,0 +1,11 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::@settings",
+      "reason": "locked_removed"
+    }
+  ],
+  "symbols": [
+    "mod.py::helper@settings"
+  ]
+}

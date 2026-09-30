@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::tax_rate_for",
+      "reason": "locked_shadowed"
+    }
+  ]
+}

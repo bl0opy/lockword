@@ -1,7 +1,8 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
-# "path/to/file.py::Class.method" or "path/to/file.py::@region-name" — repo-relative, POSIX
+# "path/to/file.py::Class.method", "path/to/file.py::@region" (module level) or
+# "path/to/file.py::Class.method@region" (region inside a symbol) — repo-relative, POSIX
 SymbolId = str
 
 
@@ -22,6 +23,7 @@ class Symbol:
     id: SymbolId
     kind: Literal["function", "class", "method", "region"]
     span: Span
+    anchor: str = ""  # regions only: position inside the parent, e.g. "0/if_statement/1"
 
 
 @dataclass(frozen=True)
@@ -30,16 +32,22 @@ class Lockfile:
     locks: dict[SymbolId, str]  # symbol -> normalized hash
 
 
+Reason = Literal["locked_modified", "locked_removed", "locked_shadowed", "parse_error"]
+
+
 @dataclass(frozen=True)
 class Violation:
     symbol: SymbolId
-    reason: Literal["locked_modified", "locked_removed", "parse_error"]
+    reason: Reason
     message: str  # human/agent-readable
 
 
 _REASON_HINTS = {
     "locked_modified": "locked symbols are read-only; revert your changes to them",
-    "locked_removed": "locked symbols and their `# @lock` markers must not be removed or renamed",
+    "locked_removed": "locked symbols and their `# @lock` markers must not be removed, renamed "
+    "or moved",
+    "locked_shadowed": "a locked name may not be redefined, reassigned, imported or wrapped in "
+    "the same scope; that would replace the locked code without editing it",
     "parse_error": "the resulting file could not be verified; agentlock fails closed",
 }
 
@@ -50,7 +58,7 @@ class Verdict:
     violations: list[Violation] = field(default_factory=list)
 
     def agent_message(self) -> str:
-        """Concise message fed back to an AI agent on rejection. Agent may implement this."""
+        """Concise message fed back to an AI agent on rejection."""
         if self.ok:
             return "agentlock: ok"
         lines = ["agentlock blocked this change:"]

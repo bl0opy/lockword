@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::Invoice",
+      "reason": "locked_shadowed"
+    }
+  ]
+}

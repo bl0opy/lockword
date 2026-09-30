@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::A.send",
+      "reason": "locked_shadowed"
+    }
+  ]
+}
