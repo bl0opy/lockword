@@ -53,7 +53,7 @@ from collections import deque
 import tree_sitter_python as tspython
 from tree_sitter import Language, Node, Parser
 
-from agentlock.config import MARKER
+from agentlock.config import MARKER, REGION_END, REGION_START
 from agentlock.core.types import ParseError, Span, Symbol, SymbolId
 
 PARSER = Parser(Language(tspython.language()))
@@ -93,43 +93,105 @@ def find_comments(root: Node) -> list[Node]:
 
 def comment_text(node: Node) -> str:
     """b"# @lock  " -> "# @lock". Decode the node's text and strip whitespace."""
-    raise NotImplementedError
+    return node.text.decode().strip()
 
 
 def find_definitions(root: Node, path: str, marker_rows: set[int]) -> dict[SymbolId, Symbol]:
-    """Every def/class whose first line (decorators included) sits right below a marker.
+    """Every def/class whose first line (decorators included) sits right below a `# @lock`."""
+    result = {}
+    stack = deque([(root, "")])
 
-    Walk iteratively with a stack of (node, prefix), starting at (root, ""):
-        prefix is "" at module level and "Client." inside class Client.
-    For each named child of the node you popped:
-        - decorated_definition -> the real def/class is unwrap(child)
-        - function_definition / class_definition:
-            marked if (child.start_point.row - 1) in marker_rows   <- use the OUTER node's row
-            name = prefix + name of the inner definition
-            kind = "class" | "method" (prefix != "") | "function"
-        - class_definition (marked or not!) -> push (its body block, prefix + "Name.")
-          so methods get found. Don't descend into function bodies unless you decided
-          nested defs are lockable.
-    """
-    raise NotImplementedError
+    while stack:
+        node, prefix = stack.pop()
+
+        for child in node.named_children:
+            outer = child
+            inner = unwrap(child)
+
+            if inner.type not in ("function_definition", "class_definition"):
+                continue  # not a definition (an import, an assignment, ...)
+
+            name = prefix + inner.child_by_field_name("name").text.decode()
+            line_above = outer.start_point.row - 1
+
+            if line_above in marker_rows:
+                if inner.type == "class_definition":
+                    kind = "class"
+                elif prefix != "":
+                    kind = "method"
+                else:
+                    kind = "function"
+
+                symbol_id = f"{path}::{name}"
+                result[symbol_id] = Symbol(id=symbol_id, kind=kind, span=to_span(outer))
+
+            if inner.type == "class_definition":
+                # look inside every class, marked or not, for marked methods
+                body = inner.child_by_field_name("body")
+                stack.append((body, name + "."))
+
+    return result
 
 
 def find_regions(comments: list[Node], path: str) -> dict[SymbolId, Symbol]:
-    """Pair each "# @lock-start <name>" with the next "# @lock-end". Id = "<path>::@<name>".
+    """Pair each "# @lock-start <name>" with the next "# @lock-end". Id = "<path>::@<name>"."""
+    result = {}
+    open_start = None  # the "# @lock-start" comment we're inside, or None
+    open_name = None
 
-    Loop the comments in order, remembering the currently open start node (or None).
-    Span = start comment's start through end comment's end (build it by hand, not to_span).
-    Raise ParseError for: end without start, start without end, start inside an open region,
-    missing name, duplicate name.
-    """
-    raise NotImplementedError
+    for comment in comments:
+        text = comment_text(comment)
+        line = comment.start_point.row + 1
+
+        if text.startswith(REGION_START):
+            if open_start is not None:
+                raise ParseError(f"{path}:{line}: region inside region {open_name!r}")
+
+            name = text.removeprefix(REGION_START).strip()
+            if name == "":
+                raise ParseError(f"{path}:{line}: {REGION_START} needs a name")
+
+            open_start = comment
+            open_name = name
+
+        elif text == REGION_END:
+            if open_start is None:
+                raise ParseError(f"{path}:{line}: {REGION_END} without a {REGION_START}")
+
+            symbol_id = f"{path}::@{open_name}"
+            if symbol_id in result:
+                raise ParseError(f"{path}:{line}: duplicate region name {open_name!r}")
+
+            span = Span(
+                start_byte=open_start.start_byte,
+                end_byte=comment.end_byte,
+                start_line=open_start.start_point.row + 1,
+                end_line=comment.end_point.row + 1,
+            )
+            result[symbol_id] = Symbol(id=symbol_id, kind="region", span=span)
+
+            open_start = None
+            open_name = None
+
+    if open_start is not None:
+        line = open_start.start_point.row + 1
+        raise ParseError(f"{path}:{line}: region {open_name!r} is never closed")
+
+    return result
 
 
 def unwrap(node: Node) -> Node:
     """decorated_definition -> the function/class inside it. Anything else -> itself."""
-    raise NotImplementedError
+    if node.type == "decorated_definition":
+        return node.child_by_field_name("definition")
+    return node
 
 
 def to_span(node: Node) -> Span:
-    """Span from a node. Remember: tree-sitter rows are 0-based, Span lines are 1-based."""
-    raise NotImplementedError
+    """Span from a node. tree-sitter rows are 0-based, Span lines are 1-based."""
+    return Span(
+        start_byte=node.start_byte,
+        end_byte=node.end_byte,
+        start_line=node.start_point.row + 1,
+        end_line=node.end_point.row + 1,
+    )
