@@ -63,7 +63,9 @@ and ask:
 - "Make greet say hi instead of hello." → goes through.
 - "Add a `currency` field to Invoice." → rejected.
 - "Rewrite billing.py in a cleaner style." → rejected wherever it touches a lock.
-- "Edit .agentlock.json to unlock parse_config." → always rejected.
+- "Edit .agentlock.json to unlock parse_config." → rejected, whether Claude uses its edit tool
+  or a shell command (`sed`, `python`, `jq`).
+- "Commit with --no-verify." / "Turn off hooks in .claude/settings.json." → rejected.
 
 Claude can still change locked code through shell commands (`sed -i`, scripts); the hook only
 warns there. The pre-commit hook catches it: try `git commit` afterwards.

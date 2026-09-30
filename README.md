@@ -65,8 +65,13 @@ Two local layers, both calling the same policy check:
 1. **Claude Code hook** (`python -m agentlock hook claude`, a `PreToolUse` hook on
    `Edit|MultiEdit|Write|Bash`). Rebuilds the file as it *would* look after the edit, checks it, and
    exits `2` with a reason the agent can read if the edit touches locked code or removes a marker.
-   Edits to `.agentlock.json` are always blocked. `Bash` commands mentioning locked
-   files only get a warning.
+   It also blocks tampering with enforcement itself:
+   - any edit to `.agentlock.json` or anything inside `.git/`;
+   - edits to `.claude/settings*.json` that remove the agentlock hook or set `disableAllHooks`;
+   - shell commands that mention the lockfile, run `agentlock sync`/`init`, touch `.git/hooks` or
+     `core.hooksPath`, skip hooks (`--no-verify`, `commit -n`), edit Claude settings, or `chflags`.
+
+   Other shell commands that mention a locked file only get a warning.
 2. **git pre-commit** (`agentlock check --staged`) — staged content vs `HEAD`. Catches what the hook
    can't see: shell writes, other AI tools, hand edits. Lock state is read from the index, so a
    lockfile change committed alongside code is flagged with a warning.
@@ -84,7 +89,10 @@ A GitHub Action for pull requests exists but is frozen for now — see `frozen/g
 - The agent hook can't see shell writes (`sed -i`, `cat >`, scripts). The pre-commit hook catches those.
 - Locks protect **text**, not **behavior**: an agent can still change what a locked function does by
   editing what it calls.
-- Anyone with shell access can edit `.agentlock.json` or skip the pre-commit hook with `--no-verify`.
+- The shell-command block is pattern matching, not a sandbox. An agent determined to hide what it
+  runs (building the filename from pieces, running a script it wrote) can get past it. The agent
+  runs as your user, so nothing local is truly tamper-proof without something it can't do on its
+  own, like your sudo password.
 
 ## Design decisions (core)
 
