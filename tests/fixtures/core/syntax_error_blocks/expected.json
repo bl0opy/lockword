@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py",
+      "reason": "parse_error"
+    }
+  ]
+}

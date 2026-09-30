@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::@db",
+      "reason": "locked_modified"
+    }
+  ]
+}

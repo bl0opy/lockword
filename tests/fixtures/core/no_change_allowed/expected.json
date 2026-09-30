@@ -1,0 +1,8 @@
+{
+  "violations": [],
+  "symbols": [
+    "mod.py::parse_config",
+    "mod.py::Client.send",
+    "mod.py::@db"
+  ]
+}

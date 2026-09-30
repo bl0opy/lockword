@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::parse_config",
+      "reason": "locked_modified"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::Client.send",
+      "reason": "locked_modified"
+    }
+  ],
+  "symbols": [
+    "mod.py::Client.send"
+  ]
+}

@@ -1,0 +1,3 @@
+# @lock
+def f():
+    pass
