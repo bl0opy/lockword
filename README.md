@@ -80,8 +80,25 @@ A GitHub Action for pull requests exists but is frozen for now — see `frozen/g
 
 ## Design decisions (core)
 
-<!-- Fill in as the core is built: decorators in span?, normalization rules, duplicate names,
-marker/blank-line rules, unsynced markers. -->
+- **What's lockable:** top-level functions, classes, methods (any depth of class nesting), and
+  named regions. Functions nested inside functions are not lockable — lock the outer one.
+- **Marker placement:** `# @lock` must be on the line directly above the `def`/`class`, or above
+  its first decorator. A blank line in between means not locked. Matching is by line number,
+  because tree-sitter attaches comments to inconsistent parents.
+- **Markers in strings don't count.** Only real comment nodes are read.
+- **Span includes decorators.** Adding, removing, or changing a decorator on a locked symbol is a
+  modification.
+- **A locked class covers everything in it:** editing, adding, or removing any method changes it.
+- **Normalization:** only trailing whitespace per line is ignored. Comments, docstrings, and blank
+  lines inside a locked symbol are all protected.
+- **Removing a marker is removing the lock:** it shows up as `locked_removed`, same as deleting or
+  renaming the symbol.
+- **Unsynced markers are enforced:** a symbol marked in the file before the edit is locked even if
+  `agentlock sync` hasn't run yet, using its pre-edit hash.
+- **Regions:** `# @lock-start <name>` … `# @lock-end`, named, unique per file, not nested. They can
+  sit at module level or inside a function. Any malformed region makes the file unparseable.
+- **Broken code fails closed:** a syntax error or malformed region blocks the change as
+  `parse_error`.
 
 ## Development
 
