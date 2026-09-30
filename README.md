@@ -15,6 +15,14 @@ cd your-repo
 agentlock init
 ```
 
+## Try it
+
+```bash
+scripts/playground.sh            # throwaway repo with six locks already set up
+```
+
+It prints the path; `cd` there and follow `TRY.md` (by hand, then with Claude Code).
+
 ## 30-second quickstart
 
 Mark what's locked, right in your code:
