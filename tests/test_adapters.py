@@ -349,6 +349,9 @@ def bash(root, command):
         "git commit -anm wip",
         "echo '{\"disableAllHooks\": true}' > .claude/settings.local.json",
         "chflags nouchg app.py",
+        "agentlock unseal",
+        "sudo chflags noschg .agentlock.json",
+        "sudo -n true",
     ],
 )
 def test_hook_blocks_tampering_commands(app_repo, command):

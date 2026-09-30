@@ -3,7 +3,7 @@ from typing import Annotated
 
 import typer
 
-from agentlock import __version__, gitutil, ops, store
+from agentlock import __version__, gitutil, ops, seal, store
 from agentlock.adapters import branch, claude_hook, precommit
 from agentlock.config import LOCKFILE_NAME
 from agentlock.core.types import Lockfile, Verdict
@@ -51,7 +51,17 @@ def scan(repo: Path) -> dict[str, str]:
 
 def write_locks(repo: Path, current: dict[str, str]) -> None:
     old = load_lockfile(repo).locks
-    store.save_lockfile(repo, Lockfile(store.empty_lockfile().scheme_version, current))
+    if current == old and (repo / LOCKFILE_NAME).exists():
+        typer.echo(f"{LOCKFILE_NAME} is up to date ({len(current)} lock(s))")
+        return
+
+    lockfile = Lockfile(store.empty_lockfile().scheme_version, current)
+    try:
+        with seal.unsealed(repo):
+            store.save_lockfile(repo, lockfile)
+    except seal.SealError as e:
+        fail(f"{LOCKFILE_NAME} is sealed and couldn't be unsealed: {e}")
+
     added = len(current.keys() - old.keys())
     removed = len(old.keys() - current.keys())
     updated = sum(old[k] != v for k, v in current.items() if k in old)
@@ -120,6 +130,34 @@ def sync() -> None:
     """
     repo = root()
     write_locks(repo, scan(repo))
+
+
+@app.command("seal")
+def seal_command() -> None:
+    """Make the lockfile system-immutable so only sudo can change it (asks for your password)."""
+    repo = root()
+    if seal.is_sealed(repo):
+        typer.echo(f"{LOCKFILE_NAME} is already sealed")
+        return
+    try:
+        seal.seal(repo)
+    except seal.SealError as e:
+        fail(str(e))
+    typer.echo(f"sealed {LOCKFILE_NAME} — `agentlock sync` will ask for your password to update it")
+
+
+@app.command("unseal")
+def unseal_command() -> None:
+    """Remove the seal, e.g. before switching branches (asks for your password)."""
+    repo = root()
+    if not seal.is_sealed(repo):
+        typer.echo(f"{LOCKFILE_NAME} is not sealed")
+        return
+    try:
+        seal.unseal(repo)
+    except seal.SealError as e:
+        fail(str(e))
+    typer.echo(f"unsealed {LOCKFILE_NAME} — run `agentlock seal` when you're done")
 
 
 @app.command()
@@ -194,6 +232,10 @@ def status() -> None:
         typer.echo(f"  {state:<9} {symbol_id}")
     if locked != current:
         typer.echo("run `agentlock sync` if these changes are yours")
+    if seal.is_sealed(repo):
+        typer.echo(f"{LOCKFILE_NAME}: sealed")
+    else:
+        typer.echo(f"{LOCKFILE_NAME}: not sealed (run `agentlock seal` to make it immutable)")
 
 
 @app.command()

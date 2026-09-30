@@ -9,7 +9,8 @@ SETTINGS_NAMES = ("settings.json", "settings.local.json")  # inside any .claude/
 # Shell commands an agent may not run: they touch lock state or switch enforcement off.
 BLOCKED_SHELL_PATTERNS = {
     r"agentlock\.json": "reads or writes the lockfile",
-    r"\bagentlock\s+(sync|init)\b": "rewrites the lockfile",
+    r"\bagentlock\s+(sync|init|seal|unseal)\b": "changes the lockfile or its seal",
+    r"\bsudo\b": "runs as root",
     r"\.git/hooks": "touches git hooks",
     r"core\.hooksPath": "redirects git hooks",
     r"--no-verify": "skips the pre-commit hook",
