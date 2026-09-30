@@ -30,20 +30,24 @@ from agentlock.config import (
     BLOCKED_SHELL_PATTERNS,
     CLAUDE_HOOK_ARGS,
     EDIT_TOOLS,
+    GIT_HOOKS,
     GUARDED_PATH_PATTERNS,
     HOOK_MATCHER,
     LEGACY_HOOK_COMMAND,
+    LOCKFILE_DENY_RULE,
     LOCKFILE_NAME,
     READ_ONLY_COMMANDS,
     READ_ONLY_GIT_SUBCOMMANDS,
     READ_ONLY_TOOLS,
     SESSION_START_ARGS,
+    SETTINGS_NAMES,
     hook_command,
 )
 from agentlock.core.types import Lockfile
 from agentlock.runner import FileChange, safe_check
 
 ALLOW, BLOCK = 0, 2
+MARKER_LINE = "# installed by agentlock"  # same line adapters/githooks.py writes
 
 
 class EditMismatch(Exception):
@@ -122,7 +126,11 @@ ROOT_MESSAGE = (
 
 
 def enforcer_paths() -> list[Path]:
-    """Where agentlock's own code lives: the one place an edit could switch the checks off."""
+    """Where agentlock's own code lives: the one place an edit could switch the checks off.
+
+    Not guarded when it sits inside the repository being edited (developing agentlock itself
+    with an editable install); that repo has its own locks if it wants them.
+    """
     return [Path(agentlock.__file__).resolve().parent, Path(sys.prefix).resolve()]
 
 
@@ -151,8 +159,11 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
 
     if paths.inside_git_dir(path):
         return _block(stderr, "agentlock: files inside .git are managed by the human.")
+    root = gitutil.find_root(path.parent if path.parent.exists() else Path(payload.get("cwd", ".")))
     for guarded in enforcer_paths():
-        if path == guarded or guarded in path.parents:
+        project = _root_for(payload)  # developing agentlock itself: its source is fair game
+        inside_this_repo = guarded == project or project in guarded.parents
+        if (path == guarded or guarded in path.parents) and not inside_this_repo:
             return _block(
                 stderr, "agentlock: that file is part of agentlock itself; agents may not edit it."
             )
@@ -163,7 +174,6 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
             "with `agentlock unseal`.",
         )
 
-    root = gitutil.find_root(path.parent if path.parent.exists() else Path(payload.get("cwd", ".")))
     rel = paths.relative_to(path, root)
     if rel is None:
         return ALLOW
@@ -224,6 +234,12 @@ def has_agentlock_hooks(settings: dict) -> bool:
     )
 
 
+def deny_rules(settings: dict) -> list[str]:
+    permissions = settings.get("permissions") if isinstance(settings, dict) else None
+    deny = permissions.get("deny") if isinstance(permissions, dict) else None
+    return [r for r in deny if isinstance(r, str)] if isinstance(deny, list) else []
+
+
 def _is_ours(command: str, args: str) -> bool:
     return command.strip().endswith(f"-m agentlock.hook {args}")
 
@@ -247,6 +263,8 @@ def settings_problem(current: str | None, after: str) -> str | None:
     )
     if had_ours and not has_agentlock_hooks(settings):
         return "removes or weakens the agentlock hook"
+    if LOCKFILE_DENY_RULE in deny_rules(before) and LOCKFILE_DENY_RULE not in deny_rules(settings):
+        return f"removes the {LOCKFILE_DENY_RULE} permission rule"
     return None
 
 
@@ -356,8 +374,25 @@ def handle_pre(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
 
     locked = _locked_paths(lockfile)
     if locked or (root / LOCKFILE_NAME).exists():
-        snapshot.take(root, payload.get("tool_use_id"), locked)
+        snapshot.take(root, payload.get("tool_use_id"), locked, enforcement_files(root))
     return ALLOW
+
+
+def enforcement_files(root: Path) -> list[str]:
+    """Repo-relative files that keep the checks switched on: Claude settings and our git hooks."""
+    files = [f".claude/{name}" for name in SETTINGS_NAMES]
+    try:
+        hooks_dir = gitutil.hooks_dir(root)
+    except gitutil.GitError:
+        return files
+    for name in GIT_HOOKS:
+        hook = hooks_dir / name
+        try:
+            if MARKER_LINE in hook.read_text():
+                files.append(os.path.relpath(hook, root))
+        except OSError:
+            pass
+    return files
 
 
 # --- PostToolUse: outcome check --------------------------------------------------------------
@@ -376,10 +411,28 @@ def handle_post(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
     notes: list[str] = []
     lockfile_path = root / LOCKFILE_NAME
     current_lockfile = snapshot.read_text(lockfile_path)
-    if current_lockfile != snap.lockfile and not seal.is_sealed(lockfile_path):
+    if (
+        current_lockfile != snap.lockfile
+        and not seal.is_sealed(lockfile_path)
+        and not from_git(root, LOCKFILE_NAME, current_lockfile)
+    ):
         _write(lockfile_path, snap.lockfile)
         notes.append(f"{LOCKFILE_NAME} was changed by this tool call; restored.")
     lockfile = store.parse_lockfile(snap.lockfile)
+
+    for rel, before in snap.enforcement.items():
+        after = snapshot.read_text(root / rel)
+        if after == before or before is None:
+            continue
+        if rel.startswith(".claude/") and not settings_problem(before, after or ""):
+            continue  # a settings edit that keeps our hooks is none of our business
+        if from_git(root, rel, after):
+            continue
+        _write(root / rel, before)
+        notes.append(f"{rel} was changed in a way that weakens agentlock; restored.")
+    if snap.hooks_path != current_hooks_path(root):
+        set_hooks_path(root, snap.hooks_path)
+        notes.append("git core.hooksPath was changed by this tool call; restored.")
 
     for rel, before in snap.files.items():
         path = root / rel
@@ -388,6 +441,8 @@ def handle_post(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
             continue
         if before is None:
             continue  # the file didn't exist before; nothing locked to restore
+        if from_git(root, rel, after):
+            continue  # checkout, pull, merge, stash: git wrote it, and pre-push checks commits
         verdict = safe_check(FileChange(rel, before, after or ""), lockfile)
         if verdict.ok:
             continue
@@ -416,6 +471,32 @@ def handle_post(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
         + "\n"
     )
     return ALLOW
+
+
+def from_git(root: Path, rel: str, content: str | None) -> bool:
+    """True if the file now matches HEAD: a checkout, pull, merge or stash put it there, not the
+    agent's editor. Commits that arrive this way are checked by the pre-push hook instead.
+    The index is deliberately not consulted: `git add` is one shell command away."""
+    if content is None:
+        return False
+    try:
+        return gitutil.show_head(root, rel) == content
+    except Exception:
+        return False
+
+
+def current_hooks_path(root: Path) -> str | None:
+    try:
+        return gitutil.config_get(root, "core.hooksPath")
+    except gitutil.GitError:
+        return None
+
+
+def set_hooks_path(root: Path, value: str | None) -> None:
+    try:
+        gitutil.config_set(root, "core.hooksPath", value)
+    except gitutil.GitError:
+        pass
 
 
 def verify_without_snapshot(root: Path, stdout: TextIO) -> int:
@@ -595,9 +676,16 @@ def install_settings(root: Path) -> str:
         if kept + [entry] != entries:
             changed = True
         hooks[event] = kept + [entry]
+    deny = settings.setdefault("permissions", {}).setdefault("deny", [])
+    if LOCKFILE_DENY_RULE not in deny:
+        deny.append(LOCKFILE_DENY_RULE)
+        changed = True
     if not changed:
         return f"Claude Code hooks already present ({path.relative_to(root)})"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2) + "\n")
     rel = path.relative_to(root)
-    return f"installed Claude Code hooks: PreToolUse, PostToolUse, SessionStart ({rel})"
+    return (
+        f"installed Claude Code hooks (PreToolUse, PostToolUse, SessionStart) "
+        f"and the {LOCKFILE_DENY_RULE} permission rule ({rel})"
+    )

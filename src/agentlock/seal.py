@@ -96,13 +96,24 @@ def _set_flag(path: Path, flag: str) -> None:
         raise SealError(f"`{' '.join(command[:3])}` failed (wrong password or cancelled?)")
 
 
+FS_IOC_GETFLAGS = 0x80086601  # _IOR('f', 1, long) on 64-bit Linux
+FS_IMMUTABLE_FL = 0x00000010
+
+
 def _linux_immutable(path: Path) -> bool:
-    if not shutil.which("lsattr"):
+    """Read the ext4/xfs/btrfs inode flags directly; no subprocess per file."""
+    import array
+    import fcntl
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
         return False
-    result = subprocess.run(
-        ["lsattr", "-d", str(path)], capture_output=True, text=True, check=False
-    )
-    if result.returncode != 0 or not result.stdout:
-        return False
-    flags = result.stdout.split()[0]
-    return "i" in flags
+    try:
+        buf = array.array("l", [0])
+        fcntl.ioctl(fd, FS_IOC_GETFLAGS, buf, True)
+        return bool(buf[0] & FS_IMMUTABLE_FL)
+    except OSError:
+        return False  # tmpfs and friends have no attributes
+    finally:
+        os.close(fd)

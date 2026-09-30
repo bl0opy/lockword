@@ -258,3 +258,20 @@ def test_demo(fake_core):
 def test_demo_without_core(no_core):
     result = cli("demo")
     assert result.exit_code == 1 and "implemented" in result.output
+
+
+def test_doctor(project):
+    assert cli("doctor").exit_code == 1  # nothing installed yet
+    cli("init")
+    result = cli("doctor")
+    assert result.exit_code == 0, result.output
+    assert "all good" in result.output
+    (project / ".git" / "hooks" / "pre-push").unlink()
+    result = cli("doctor")
+    assert result.exit_code == 1 and "pre-push" in result.output
+
+
+def test_init_adds_lockfile_deny_rule(project):
+    cli("init")
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    assert "Edit(.agentlock.json)" in settings["permissions"]["deny"]

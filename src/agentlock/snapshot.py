@@ -22,6 +22,8 @@ _SAFE = re.compile(r"[^A-Za-z0-9_.-]")
 class Snapshot:
     files: dict[str, str | None] = field(default_factory=dict)  # repo path -> content (None=absent)
     lockfile: str | None = None
+    enforcement: dict[str, str | None] = field(default_factory=dict)  # settings, our git hooks
+    hooks_path: str | None = None  # git core.hooksPath
 
 
 def cache_dir(root: Path) -> Path:
@@ -46,14 +48,27 @@ def read_text(path: Path) -> str | None:
         return None
 
 
-def take(root: Path, tool_use_id: str | None, locked_paths: set[str]) -> Snapshot:
+def take(
+    root: Path,
+    tool_use_id: str | None,
+    locked_paths: set[str],
+    enforcement_paths: list[str] | None = None,
+) -> Snapshot:
     snap = Snapshot(
         files={p: read_text(root / p) for p in sorted(locked_paths)},
         lockfile=read_text(root / LOCKFILE_NAME),
+        enforcement={p: read_text(root / p) for p in enforcement_paths or []},
+        hooks_path=_hooks_path(root),
     )
     target = _file(root, tool_use_id)
     target.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"time": time.time(), "files": snap.files, "lockfile": snap.lockfile}
+    payload = {
+        "time": time.time(),
+        "files": snap.files,
+        "lockfile": snap.lockfile,
+        "enforcement": snap.enforcement,
+        "hooks_path": snap.hooks_path,
+    }
     tmp = target.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload))
     os.replace(tmp, target)
@@ -67,7 +82,21 @@ def load(root: Path, tool_use_id: str | None) -> Snapshot | None:
         data = json.loads(target.read_text())
     except (OSError, ValueError):
         return None
-    return Snapshot(files=dict(data.get("files", {})), lockfile=data.get("lockfile"))
+    return Snapshot(
+        files=dict(data.get("files", {})),
+        lockfile=data.get("lockfile"),
+        enforcement=dict(data.get("enforcement", {})),
+        hooks_path=data.get("hooks_path"),
+    )
+
+
+def _hooks_path(root: Path) -> str | None:
+    from agentlock import gitutil
+
+    try:
+        return gitutil.config_get(root, "core.hooksPath")
+    except gitutil.GitError:
+        return None
 
 
 def drop(root: Path, tool_use_id: str | None) -> None:

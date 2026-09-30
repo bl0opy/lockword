@@ -288,6 +288,94 @@ def status() -> None:
 
 
 @app.command()
+def doctor() -> None:
+    """Check that every enforcement layer is installed, current, and able to run."""
+    import json
+    import os
+    import shutil
+    import sys
+
+    from agentlock.config import GIT_HOOKS, LOCKFILE_DENY_RULE, hook_command
+
+    repo = root()
+    problems = 0
+
+    def ok(message: str) -> None:
+        typer.echo(f"  ok       {message}")
+
+    def bad(message: str, fix: str) -> None:
+        nonlocal problems
+        problems += 1
+        typer.echo(f"  PROBLEM  {message}\n           fix: {fix}")
+
+    if (repo / LOCKFILE_NAME).exists():
+        try:
+            n = len(store.load_lockfile(repo).locks)
+            ok(f"{LOCKFILE_NAME}: {n} lock(s), scheme {SCHEME_VERSION}")
+        except store.StoreError as e:
+            bad(str(e), "agentlock sync")
+    else:
+        bad(f"{LOCKFILE_NAME} missing", "agentlock init")
+
+    try:
+        hooks_dir = gitutil.hooks_dir(repo)
+        for name in GIT_HOOKS:
+            hook = hooks_dir / name
+            text = hook.read_text() if hook.exists() else ""
+            if hook_command(name) in text and os.access(hook, os.X_OK):
+                ok(f"git {name} hook")
+            elif "agentlock" in text:
+                bad(f"git {name} hook points at another Python", "agentlock init")
+            else:
+                bad(f"git {name} hook missing or foreign", "agentlock init")
+        hooks_path = gitutil.config_get(repo, "core.hooksPath")
+        if hooks_path:
+            bad(
+                f"core.hooksPath={hooks_path} bypasses .git/hooks",
+                "git config --unset core.hooksPath",
+            )
+    except gitutil.GitError:
+        bad("not a git repository", "git init")
+
+    settings_path = repo / ".claude" / "settings.json"
+    try:
+        settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    except json.JSONDecodeError:
+        settings = None
+    if settings is None:
+        bad(f"{settings_path.relative_to(repo)} is not valid JSON", "fix it, then agentlock init")
+    elif not claude_hook.has_agentlock_hooks(settings):
+        bad("Claude Code hooks missing or weakened", "agentlock init")
+    elif hook_command("claude") not in json.dumps(settings):
+        bad("Claude Code hooks point at another Python", "agentlock init")
+    else:
+        ok("Claude Code hooks: PreToolUse, PostToolUse, SessionStart")
+        if LOCKFILE_DENY_RULE in claude_hook.deny_rules(settings):
+            ok(f"permission rule {LOCKFILE_DENY_RULE}")
+        else:
+            bad(f"permission rule {LOCKFILE_DENY_RULE} missing", "agentlock init")
+        if settings.get("disableAllHooks"):
+            bad("disableAllHooks is on", "remove it from .claude/settings.json")
+
+    if not Path(sys.executable).exists():
+        bad("the pinned Python is gone", "agentlock init")
+    if claude_hook.running_as_root():
+        bad("running as root: root clears seals", "run agents as a normal user")
+    if seal.supported():
+        sealed = "sealed" if seal.lockfile_sealed(repo) else "not sealed"
+        ok(f"sealing supported; {LOCKFILE_NAME} {sealed}")
+        if not shutil.which("sudo"):
+            bad("sudo not found; seal/unseal need it", "install sudo")
+    else:
+        typer.echo("  note     sealing not supported on this platform (macOS or Linux+chattr)")
+
+    if problems:
+        typer.echo(f"{problems} problem(s)")
+        raise typer.Exit(1)
+    typer.echo("all good")
+
+
+@app.command()
 def demo(
     keep: Annotated[bool, typer.Option("--keep", help="Keep the demo repo on disk.")] = False,
 ) -> None:

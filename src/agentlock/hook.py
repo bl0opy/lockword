@@ -20,9 +20,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     event, args = argv[0], argv[1:]
     if event == "claude":
+        payload = sys.stdin.read()
+        if _read_only(payload):
+            return 0  # Read, Grep, Glob, ...: nothing to check, don't even import the adapter
+        import io
+
         from agentlock.adapters import claude_hook
 
-        return claude_hook.run()
+        return claude_hook.run(io.StringIO(payload))
     if event == "session-start":
         from agentlock.adapters import claude_hook
 
@@ -41,6 +46,17 @@ def main(argv: list[str] | None = None) -> int:
         return githooks.post_checkout(args)
     sys.stderr.write(f"agentlock.hook: unknown event {event!r}\n{__doc__}")
     return 2
+
+
+def _read_only(payload: str) -> bool:
+    import json
+
+    from agentlock.config import READ_ONLY_TOOLS
+
+    try:
+        return json.loads(payload).get("tool_name") in READ_ONLY_TOOLS
+    except (ValueError, AttributeError):
+        return False
 
 
 if __name__ == "__main__":

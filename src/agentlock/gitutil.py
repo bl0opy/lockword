@@ -173,6 +173,25 @@ def first_parent(root: Path, sha: str) -> str:
         return EMPTY_TREE
 
 
+def config_get(root: Path, key: str) -> str | None:
+    try:
+        return _git(root, "config", "--get", key).strip()
+    except GitError as e:
+        if "not installed" in str(e) or "not a git repository" in str(e):
+            raise
+        return None  # unset
+
+
+def config_set(root: Path, key: str, value: str | None) -> None:
+    if value is None:
+        try:
+            _git(root, "config", "--unset", key)
+        except GitError:
+            pass
+    else:
+        _git(root, "config", key, value)
+
+
 def tracked_files(root: Path) -> list[str]:
     return _lines(_git(root, "ls-files", "--cached"))
 

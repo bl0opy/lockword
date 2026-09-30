@@ -311,3 +311,81 @@ def test_session_start_silent_without_locks(repo, monkeypatch):
     out = io.StringIO()
     claude_hook.session_start(io.StringIO(json.dumps({"cwd": str(repo)})), out)
     assert out.getvalue() == ""
+
+
+# --- git-provided content is not an agent edit --------------------------------------------
+
+
+def test_branch_switch_inside_a_tool_call_is_not_undone(app_repo):
+    """A checkout changes locked files legitimately; pre-push checks the commits instead."""
+    from tests.conftest import commit_all, git
+
+    commit_all(app_repo)
+    git(app_repo, "checkout", "-q", "-b", "feature")
+    (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
+    lock(app_repo, "app.py", "locked")  # human synced on that branch
+    commit_all(app_repo)
+    git(app_repo, "checkout", "-q", "main")
+
+    run_hook(pre(app_repo, tool_input={"command": "git checkout feature"}))
+    git(app_repo, "checkout", "-q", "feature")
+    assert run_hook(post(app_repo)) == (0, "", "")
+    assert "return 9" in (app_repo / "app.py").read_text()
+    assert git(app_repo, "status", "--short") == ""
+
+
+def test_git_add_does_not_launder_an_edit(app_repo):
+    from tests.conftest import commit_all, git
+
+    commit_all(app_repo)
+    run_hook(pre(app_repo))
+    (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
+    git(app_repo, "add", "app.py")
+    _, out, _ = run_hook(post(app_repo))
+    assert decision(out)["decision"] == "block"
+    assert (app_repo / "app.py").read_text() == SOURCE
+
+
+# --- enforcement files are restored too -------------------------------------------------
+
+
+def test_weakened_settings_written_by_shell_are_restored(app_repo):
+    claude_hook.install_settings(app_repo)
+    settings = app_repo / ".claude" / "settings.json"
+    good = settings.read_text()
+    run_hook(pre(app_repo, tool_input={"command": "cd .claude && echo '{}' > settings.json"}))
+    settings.write_text("{}")
+    _, out, _ = run_hook(post(app_repo))
+    assert "weakens agentlock" in decision(out)["reason"]
+    assert settings.read_text() == good
+
+    run_hook(pre(app_repo))
+    harmless = json.loads(good)
+    harmless["model"] = "opus"
+    settings.write_text(json.dumps(harmless))
+    assert run_hook(post(app_repo)) == (0, "", "")
+    assert json.loads(settings.read_text())["model"] == "opus"
+
+
+def test_removed_git_hook_and_hookspath_are_restored(app_repo):
+    from agentlock.adapters import githooks
+    from tests.conftest import git
+
+    githooks.install(app_repo)
+    hook = app_repo / ".git" / "hooks" / "pre-commit"
+    script = hook.read_text()
+    run_hook(pre(app_repo))
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    git(app_repo, "config", "core.hooksPath", "/dev/null")
+    _, out, _ = run_hook(post(app_repo))
+    reason = decision(out)["reason"]
+    assert "pre-commit" in reason and "hooksPath" in reason
+    assert hook.read_text() == script
+    assert git(app_repo, "config", "--get", "core.hooksPath", check=False) == ""
+
+
+def test_removing_lockfile_deny_rule_is_blocked(app_repo):
+    claude_hook.install_settings(app_repo)
+    settings = json.loads((app_repo / ".claude" / "settings.json").read_text())
+    settings["permissions"]["deny"] = []
+    assert write_settings(app_repo, json.dumps(settings))[0] == 2

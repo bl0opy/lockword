@@ -44,9 +44,9 @@ def no_core(monkeypatch) -> None:
         monkeypatch.setattr(module, name, stub)
 
 
-def git(root: Path, *args: str, input: str | None = None) -> str:
+def git(root: Path, *args: str, input: str | None = None, check: bool = True) -> str:
     return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True, input=input
+        ["git", *args], cwd=root, check=check, capture_output=True, text=True, input=input
     ).stdout
 
 

@@ -17,6 +17,9 @@ CLAUDE_HOOK_ARGS = "claude"  # PreToolUse and PostToolUse; the hook reads hook_e
 SESSION_START_ARGS = "session-start"
 HOOK_MATCHER = "*"  # every tool, MCP tools included: the outcome check must see all writes
 LEGACY_HOOK_COMMAND = "agentlock hook claude"  # pre-v1 settings entry, replaced by init
+# Native Claude Code deny rule: evaluated before hooks, in every permission mode, and applied by
+# Claude Code to `sed`/`tee`/redirect targets in Bash as well. A bare filename matches at any depth.
+LOCKFILE_DENY_RULE = f"Edit({LOCKFILE_NAME})"
 
 # Tools that never write to the filesystem: no snapshot, no outcome check.
 READ_ONLY_TOOLS = frozenset(
