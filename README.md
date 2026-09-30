@@ -1,30 +1,20 @@
 # agentlock
 
-Lock Python functions and classes so AI coding agents can **read** them but not **change** them.
-Enforcement is deterministic code, not prompting. The only thing in your code is a `# @lock` comment.
+Lock Python functions, classes, methods and regions so AI coding agents can **read** them but not
+**change** them. Enforcement is deterministic code, not prompting. The only thing in your code is
+a `# @lock` comment.
 
 <!-- demo GIF goes here: docs/demo.gif -->
 
-Runs fully local: no network, no accounts, no CI required.
+Runs fully local: no network, no accounts, no server. Your code never leaves your machine.
 
 ## Install
 
 ```bash
-pipx install -e ~/Documents/GitHub/Personal/agentlock   # editable: core changes apply instantly
+pipx install git+https://github.com/bl0opy/agentlock      # or: pipx install -e /path/to/agentlock
 cd your-repo
 agentlock init
 ```
-
-## Try it
-
-```bash
-scripts/playground.sh            # builds ./playground: its own git repo with six locks set up
-scripts/playground.sh --reset    # start over (unseals first if you sealed it)
-```
-
-`cd playground` and follow `TRY.md`. `playground/` is git-ignored here; its source lives in
-`examples/playground/`. To try the Claude Code hook, open `playground/` itself as the project;
-Claude Code only reads hooks from the folder it was opened in.
 
 ## 30-second quickstart
 
@@ -34,6 +24,7 @@ Mark what's locked, right in your code:
 # @lock
 def parse_config(text: str) -> dict: ...
 
+
 # @lock-start db-settings
 DB_HOST = "prod.internal"
 DB_PORT = 5432
@@ -41,79 +32,143 @@ DB_PORT = 5432
 ```
 
 ```bash
-agentlock init      # lock every marker, install pre-commit + Claude hooks
-agentlock status    # ok / modified / missing / unsynced per lock
+agentlock init      # lock every marker, install the git hooks and the Claude Code hooks
+agentlock status    # ok / modified / missing / unsynced per lock, plus sealed files
 agentlock sync      # after adding/removing markers, or editing locked code yourself
+agentlock seal      # optional: make the lockfile immutable (asks for your password)
 ```
 
-Your code is the only source of truth. There's no separate lock/unlock command: add or
-delete `# @lock`, then `agentlock sync`.
+Your code is the only source of truth. There's no separate lock/unlock command: add or delete
+`# @lock`, then `agentlock sync`.
+
+## Try it
+
+```bash
+scripts/playground.sh            # builds ./playground: its own git repo with six locks set up
+scripts/playground.sh --reset    # start over (unseals first if you sealed something)
+```
+
+`cd playground` and follow `TRY.md`. To try the Claude Code hooks, open `playground/` itself as
+the project; Claude Code only reads hooks from the folder it was opened in.
+
+## The contract
+
+| | Tier 1 — locks | Tier 2 — sealed files |
+|---|---|---|
+| Protects | functions, classes, methods, regions | whole files |
+| How | deterministic checks around every agent action, and at commit, merge and push | OS immutable flag (`chflags schg` / `chattr +i`); changing it needs your password |
+| Holds against | drift and routing-around from Claude Code; normal commits and pushes from any tool | everything, as long as the agent isn't root |
+| Known gaps | an agent deliberately hiding what it does; agents other than Claude Code are only caught at commit/push | none short of root |
+
+> **Must never change?** Put it in its own file and seal it: `agentlock seal path/to/file.py`.
+> **Want function-level locks?** Every normal path is checked, deterministically; the gaps are listed below.
+
+## How enforcement works
+
+All layers call the same policy check, and every one **fails closed**: if the checker errors or
+can't verify a change, the change is rejected.
+
+### 1. Claude Code hooks (`python -m agentlock.hook`)
+
+`agentlock init` registers three hooks in `.claude/settings.json`:
+
+- **SessionStart** tells the agent up front which symbols are locked and which files are sealed,
+  so most drift never becomes an edit attempt.
+- **PreToolUse** (every tool) simulates `Edit`/`Write`/`MultiEdit` and blocks the call if the result
+  would break a lock — or if the edit can't be simulated exactly. It snapshots every file that
+  holds a lock, plus the lockfile.
+- **PostToolUse** (every tool) re-checks those files on disk. If a lock changed — through `sed -i`,
+  a script, `python -c`, an MCP file tool, a hardlink, whatever — it splices the locked spans back
+  from the snapshot, keeps the rest of the edit, and tells the agent exactly what was undone. If a
+  locked symbol is gone, moved, or shadowed, or the file no longer parses, the whole file goes back.
+
+The hook also keeps enforcement switched on: it blocks edits to `.agentlock.json`, `.git/`, sealed
+files and agentlock's own code; edits to Claude settings that remove or weaken its hooks (matcher,
+event, command, `disableAllHooks`); and the few shell commands that switch checks off (`--no-verify`
+and `-n`, `hooksPath`, `.git/hooks`, `sudo`, `chflags`/`chattr`, `agentlock sync|init|seal`,
+writes to the lockfile or settings — reading them with `cat` or `git diff` is fine). It refuses to
+run as root.
+
+### 2. git hooks
+
+- **pre-commit** and **pre-merge-commit**: staged content vs `HEAD`. Catches what the Claude hook
+  can't see: other AI tools, hand edits. A file swapped for a symlink or submodule counts as removed.
+- **pre-push**: every commit being pushed vs what the remote has. The net for `cherry-pick`,
+  `rebase`, `merge`, `am` and commits made in a clone — none of which run pre-commit.
+- **post-checkout**: git silently skips immutable files when switching branches; this hook warns
+  when a sealed file no longer matches `HEAD`.
+
+Lock state at commit time comes from the **sealed lockfile on disk** when it's sealed (a staged
+lockfile that differs from it and from `HEAD` fails the commit); otherwise from the index, with a
+warning. `agentlock check --base main` reads lock state from the merge base, so a branch can't
+unlock code by editing `.agentlock.json`.
+
+Both hooks are pinned to the Python that ran `agentlock init`, so they work without `agentlock` on
+`PATH`. If you reinstall or move that environment, re-run `agentlock init`.
+
+### 3. Sealing (Tier 2)
+
+```bash
+agentlock seal                           # the lockfile
+agentlock seal src/pricing/rates.py      # any file whose whole content must never change
+agentlock unseal src/pricing/rates.py
+```
+
+`seal` sets the system-immutable flag (`sudo chflags schg` on macOS, `sudo chattr +i` on Linux):
+nobody can edit, rename or delete the file without your password. `agentlock sync` still works
+on a sealed lockfile (it asks for your password, unseals, writes, re-seals). Because a sealed
+lockfile can't be forged, `agentlock check` and the git hooks always detect changes to locked
+code, however they were made.
+
+Git can't overwrite a sealed file either. If switching branches or pulling would change one, run
+`agentlock unseal <file>` first and `agentlock seal <file>` after; the post-checkout hook reminds you.
+
+## agentlock and sandboxing
+
+They answer different questions and compose well.
+
+| | agentlock | Sandboxing (containers, devcontainers, separate OS user, agent sandboxes) |
+|---|---|---|
+| Question | *Which code* may this agent change? | *What can* this agent touch at all? |
+| Granularity | functions, classes, methods, regions, files | whole filesystem areas, network, processes |
+| Stops | unwanted edits to marked code | everything outside the box, including adversarial agents |
+| Doesn't stop | a determined agent hiding what it does | anything the agent may write *inside* the box, including your locked code |
+
+> Run the agent in a sandbox on its own branch or clone, then gate what comes back with
+> `agentlock check --base main` before merging. The sandbox is the wall; agentlock is the rule.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `agentlock init [--no-claude]` | Lock every marker, install the git pre-commit hook and the Claude Code hook (`.claude/settings.json`). Safe to re-run |
+| `agentlock init [--no-claude]` | Lock every marker, install the git hooks and the Claude Code hooks. Safe to re-run |
 | `agentlock sync` | Rewrite `.agentlock.json` from the markers in your code |
 | `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD`. `--base main` checks a whole branch |
-| `agentlock status` | Compare the lockfile with your markers, and show whether it's sealed |
-| `agentlock seal` / `unseal` | Make `.agentlock.json` system-immutable, or undo it (asks for your password) |
-| `agentlock demo` | Temp repo showing a blocked and an allowed agent edit |
+| `agentlock status` | Compare the lockfile with your markers; list sealed files |
+| `agentlock seal [files...]` / `unseal [files...]` | Make files system-immutable, or undo it (asks for your password). Default: the lockfile |
+| `agentlock demo` | Temp repo showing a blocked edit, an allowed edit, and a shell edit being undone |
 
-Lock ids look like `path/to/file.py::Class.method` or `path/to/file.py::@region-name`.
-
-## How enforcement works
-
-Two local layers, both calling the same policy check:
-
-1. **Claude Code hook** (`python -m agentlock hook claude`, a `PreToolUse` hook on
-   `Edit|MultiEdit|Write|Bash`). Rebuilds the file as it *would* look after the edit, checks it, and
-   exits `2` with a reason the agent can read if the edit touches locked code or removes a marker.
-   It also blocks tampering with enforcement itself:
-   - any edit to `.agentlock.json` or anything inside `.git/`;
-   - edits to `.claude/settings*.json` that remove the agentlock hook or set `disableAllHooks`;
-   - shell commands that mention the lockfile, run `agentlock sync`/`init`, touch `.git/hooks` or
-     `core.hooksPath`, skip hooks (`--no-verify`, `commit -n`), edit Claude settings, or `chflags`.
-
-   Other shell commands that mention a locked file only get a warning.
-2. **git pre-commit** (`agentlock check --staged`) — staged content vs `HEAD`. Catches what the hook
-   can't see: shell writes, other AI tools, hand edits. Lock state is read from the index, so a
-   lockfile change committed alongside code is flagged with a warning.
-
-Both hooks are pinned to the Python that ran `agentlock init`, so they work without `agentlock` on
-`PATH`. If you reinstall or move that environment, re-run `agentlock init`.
-
-Every layer **fails closed**: if the checker errors or can't parse the result, the change is rejected.
-
-### Sealing the lockfile (macOS)
-
-The hook stops ordinary attempts to change `.agentlock.json`, but an agent runs as your user and
-could hide what a shell command does. `agentlock seal` closes that gap: it sets the
-system-immutable flag (`sudo chflags schg`), so nobody can edit, rename, or delete the lockfile
-without your password.
-
-```bash
-agentlock seal      # once, after init
-agentlock sync      # still works: asks for your password, unseals, writes, re-seals
-```
-
-Because the lockfile can't be forged, `agentlock check` and `status` always detect changes to
-locked code, even ones made in ways the hook couldn't see.
-
-Git can't overwrite a sealed file either. If switching branches or pulling would change
-`.agentlock.json`, run `agentlock unseal` first and `agentlock seal` after.
-
-A GitHub Action for pull requests exists but is frozen for now — see `frozen/github/`.
+Lock ids look like `path/to/file.py::Class.method`, `path/to/file.py::@region` (module level) or
+`path/to/file.py::function@region` (region inside a function).
 
 ## Limitations
 
 - Python source only.
-- The agent hook can't see shell writes (`sed -i`, `cat >`, scripts). The pre-commit hook catches those.
-- Locks protect **text**, not **behavior**: an agent can still change what a locked function does by
-  editing what it calls.
+- **Locks protect text, not behavior.** An agent can still change what a locked function does by
+  editing what it calls, the constants it reads, or by monkeypatching from another module
+  (`conftest.py`, `sitecustomize.py`). Redefining, reassigning, importing over or wrapping a locked
+  name *in the same file* is caught (`locked_shadowed`); cross-module tricks are not.
+- Agents other than Claude Code (Cursor, Codex, Aider, ...) are only caught at commit and push.
 - The shell-command block is pattern matching, not a sandbox. An agent determined to hide what it
-  runs (building the filename from pieces, running a script it wrote) can get past it. The agent
-  runs as your user, so only a sealed lockfile (`agentlock seal`) is truly tamper-proof.
+  runs can get past it — but whatever it writes is still undone by the PostToolUse check, and still
+  rejected at commit and push.
+- The enforcer runs as your user. An agent that edits agentlock's own installation, git internals,
+  or the index through a shell command it hides is out of scope; a sealed lockfile and a sandbox
+  (above) cover that.
+- A `# @lock` you added but haven't synced is enforced by the Claude hook (from the pre-edit file),
+  but not by the git hooks until you `agentlock sync` and commit. `status` shows it as `unsynced`.
+- Sealing needs macOS or Linux with `chattr`, and `sudo` that asks for a password. Never run agents
+  as root: root clears the immutable flag.
 
 ## Design decisions (core)
 
@@ -126,16 +181,25 @@ A GitHub Action for pull requests exists but is frozen for now — see `frozen/g
 - **Span includes decorators.** Adding, removing, or changing a decorator on a locked symbol is a
   modification.
 - **A locked class covers everything in it:** editing, adding, or removing any method changes it.
-- **Normalization:** only trailing whitespace per line is ignored. Comments, docstrings, and blank
-  lines inside a locked symbol are all protected.
-- **Removing a marker is removing the lock:** it shows up as `locked_removed`, same as deleting or
-  renaming the symbol.
+- **Fingerprint = the token stream** (hash scheme 2), what CPython's tokenizer sees. Whitespace
+  inside a line, blank lines and line endings don't matter. Comments, docstrings, string contents,
+  decorators and block structure do. Only `\n`/`\r` end a line, so `\x0c`, `\x1c` or ` `
+  can't hide code inside a comment. f-strings hash the same on every Python version.
+- **Locked files must compile** on the Python running agentlock, and must be UTF-8 (a
+  `# coding:` cookie for anything else is rejected). Broken code fails closed as `parse_error`.
+- **Removing a marker is removing the lock:** it shows up as `locked_removed`, same as deleting,
+  renaming or moving the symbol to another file or class.
+- **Shadowing is a violation** (`locked_shadowed`): a second `def`, a `class`, an assignment,
+  `lambda`, `import`, `global`, a `for`/`with`/`except` target or walrus that binds a locked name
+  in the locked symbol's own scope, or rebinds a name assigned inside a locked region.
+- **Regions:** `# @lock-start <name>` … `# @lock-end`, named, unique per file, not nested. The id
+  carries the enclosing symbol (`file.py::apply_discount@cap`). Inside a function the region is
+  anchored to its position among the function's statements: moving it below a `return`, under an
+  `if`, or after the code that reads it counts as a modification; appending statements after it
+  doesn't. At module and class level only the surrounding compound statement matters, so adding an
+  import or deleting a function above a settings region is fine.
 - **Unsynced markers are enforced:** a symbol marked in the file before the edit is locked even if
   `agentlock sync` hasn't run yet, using its pre-edit hash.
-- **Regions:** `# @lock-start <name>` … `# @lock-end`, named, unique per file, not nested. They can
-  sit at module level or inside a function. Any malformed region makes the file unparseable.
-- **Broken code fails closed:** a syntax error or malformed region blocks the change as
-  `parse_error`.
 
 ## Development
 
@@ -145,5 +209,8 @@ pip install -e '.[dev]'
 pytest && ruff check . && ruff format --check .
 ```
 
-Tests outside `tests/core/` use a fake core (`tests/fakes.py`), so they pass before the real core exists.
-Tests marked `core` skip automatically while the core stubs raise `NotImplementedError`.
+Tests outside `tests/core/` and `tests/fixtures/core/` use a fake core (`tests/fakes.py`). Core
+behavior is specified by the fixtures in `tests/fixtures/core/` (one folder per rule, with
+`before.py`, `after.py` and `expected.json`).
+
+A GitHub Action for pull requests exists but is frozen for now — see `frozen/github/`.
