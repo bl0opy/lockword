@@ -4,7 +4,7 @@ import json
 import pytest
 
 from agentlock import store
-from agentlock.adapters import branch, claude_hook, precommit
+from agentlock.adapters import branch, claude_hook, githooks, precommit
 from agentlock.config import LOCKFILE_NAME
 from agentlock.core.types import Lockfile, Verdict
 from agentlock.runner import FileChange, check_all, safe_check
@@ -195,9 +195,16 @@ def test_hook_blocks_lockfile_edits(app_repo):
     assert code == 2 and "managed by the human" in err
 
 
-def test_hook_allows_mismatched_edit(app_repo, fake_core):
-    assert run_hook(edit_payload(app_repo, "not in file", "x"))[0] == 0
+def test_hook_fails_closed_on_mismatched_edit(app_repo, fake_core):
+    """Claude's Edit matches more loosely than we simulate (ISSUES #2): can't verify -> block."""
+    code, _, err = run_hook(edit_payload(app_repo, "not in file", "x"))
+    assert code == 2 and "can't simulate" in err
     assert fake_core.calls == []
+
+
+def test_hook_allows_mismatched_edit_to_file_without_locks(app_repo, fake_core):
+    (app_repo / "free.py").write_text("x = 1\n")
+    assert run_hook(edit_payload(app_repo, "not in file", "x", path="free.py"))[0] == 2
 
 
 def test_hook_fails_closed_on_core_error(app_repo, fake_core):
@@ -227,7 +234,7 @@ def test_hook_bash_warns_on_locked_file(app_repo):
     code, out, _ = run_hook(payload)
     assert code == 0
     data = json.loads(out)
-    assert "app.py" in data["systemMessage"]
+    assert "app.py" in data["hookSpecificOutput"]["additionalContext"]
     assert data["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
 
 
@@ -251,29 +258,36 @@ def test_install_settings_merges_and_is_idempotent(tmp_path):
     assert data["model"] == "opus"
     entries = data["hooks"]["PreToolUse"]
     assert len(entries) == 2
-    assert entries[1]["hooks"][0]["command"].endswith("-m agentlock hook claude")
-    assert "Edit" in entries[1]["matcher"] and "Bash" in entries[1]["matcher"]
+    assert entries[1]["hooks"][0]["command"].endswith("-m agentlock.hook claude")
+    assert entries[1]["matcher"] == "*"
+    assert data["hooks"]["PostToolUse"][0]["hooks"][0]["command"].endswith(
+        "-m agentlock.hook claude"
+    )
+    assert data["hooks"]["SessionStart"][0]["hooks"][0]["command"].endswith("session-start")
+    assert claude_hook.has_agentlock_hooks(data)
 
 
 # --- pre-commit -----------------------------------------------------------
 
 
-def test_precommit_install(repo):
-    message = precommit.install(repo)
-    hook = repo / ".git" / "hooks" / "pre-commit"
-    assert "installed" in message
-    assert "-m agentlock check --staged" in hook.read_text()
-    assert hook.stat().st_mode & 0o111
-    precommit.install(repo)
-    assert hook.read_text() == precommit.hook_script()
+def test_githooks_install(repo):
+    messages = githooks.install(repo)
+    assert len(messages) == 4 and all("installed" in m for m in messages)
+    for name in ("pre-commit", "pre-merge-commit", "pre-push", "post-checkout"):
+        hook = repo / ".git" / "hooks" / name
+        assert f"-m agentlock.hook {name}" in hook.read_text()
+        assert hook.stat().st_mode & 0o111
+    githooks.install(repo)
+    assert (repo / ".git" / "hooks" / "pre-push").read_text() == githooks.hook_script("pre-push")
 
 
-def test_precommit_install_leaves_foreign_hook(repo):
+def test_githooks_install_leaves_foreign_hook(repo):
     hook = repo / ".git" / "hooks" / "pre-commit"
     hook.parent.mkdir(parents=True, exist_ok=True)
     hook.write_text("#!/bin/sh\nmake lint\n")
-    assert "not modified" in precommit.install(repo)
+    assert any("not modified" in m for m in githooks.install(repo))
     assert hook.read_text() == "#!/bin/sh\nmake lint\n"
+    assert (repo / ".git" / "hooks" / "pre-push").exists()
 
 
 def test_precommit_collect_staged_vs_head(app_repo):
@@ -324,6 +338,7 @@ def test_install_settings_refreshes_stale_interpreter(tmp_path):
     entries = json.loads(settings.read_text())["hooks"]["PreToolUse"]
     assert len(entries) == 1
     assert not entries[0]["hooks"][0]["command"].startswith("/old/")
+    assert entries[0]["matcher"] == "*"
 
 
 # --- tamper protection ----------------------------------------------------
@@ -339,8 +354,10 @@ def bash(root, command):
         "sed -i '' 's/abc/def/' .agentlock.json",
         "python -c \"import json; json.dump({}, open('.agentlock.json', 'w'))\"",
         "jq 'del(.locks)' .agentlock.json > /tmp/x && mv /tmp/x .agentlock.json",
-        "cat .agentlock.json",
+        "echo '{}' > .agentlock.json",
+        "cp x .AGENTLOCK.JSON",
         "agentlock sync",
+        "python -m agentlock sync",
         "agentlock init --no-claude",
         "rm .git/hooks/pre-commit",
         "git config core.hooksPath /dev/null",
@@ -352,6 +369,16 @@ def bash(root, command):
         "agentlock unseal",
         "sudo chflags noschg .agentlock.json",
         "sudo -n true",
+        "chattr -i .agentlock.json",
+        # ISSUES #9
+        "git -c core.hookspath=/dev/null commit -am x",
+        "git commit --no-verif -am x",
+        'git "commit" -n -am x',
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit -am x",
+        "git config alias.c 'commit -n'",
+        "git update-index --cacheinfo 100644,abc,.agentlock.json",
+        "git hash-object -w --stdin",
+        "cat .Claude/Settings.json | sed s/a/b/ > .claude/settings.json",
     ],
 )
 def test_hook_blocks_tampering_commands(app_repo, command):
@@ -370,6 +397,14 @@ def test_hook_blocks_tampering_commands(app_repo, command):
         "git status && git diff",
         "pytest -q",
         "ls -la .claude",
+        # ISSUES #15: reading is fine
+        "cat .agentlock.json",
+        "git diff .agentlock.json",
+        "git show HEAD:.agentlock.json",
+        "jq .locks .agentlock.json | head",
+        "cat .claude/settings.json",
+        "git log -n 5",
+        "grep -n lock .agentlock.json",
     ],
 )
 def test_hook_allows_harmless_commands(app_repo, command):

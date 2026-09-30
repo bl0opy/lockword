@@ -1,10 +1,13 @@
-"""Make the lockfile system-immutable (macOS `chflags schg`) so only sudo can change it.
+"""Make a file system-immutable so only sudo can change it (Tier 2).
 
-A sealed file can't be edited, renamed, or deleted by anyone until root clears the flag.
-Agents run as your user without your password, so they can't unseal it.
+macOS: `chflags schg` (the *system* immutable flag; `uchg` can be cleared without sudo, so it
+doesn't count). Linux: `chattr +i`. A sealed file can't be edited, renamed, or deleted by anyone
+until root clears the flag. Agents run as your user without your password, so they can't
+unseal it.
 """
 
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -23,41 +26,83 @@ def lockfile_path(root: Path) -> Path:
     return root / LOCKFILE_NAME
 
 
-def is_sealed(root: Path) -> bool:
-    path = lockfile_path(root)
-    if not path.exists():
+def supported() -> bool:
+    if sys.platform == "darwin":
+        return True
+    return sys.platform.startswith("linux") and shutil.which("chattr") is not None
+
+
+def is_sealed(path: Path) -> bool:
+    """True if `path` carries the system-immutable flag. Never raises."""
+    try:
+        st = os.lstat(path)
+    except OSError:
         return False
-    flags = getattr(os.stat(path), "st_flags", 0)
-    return bool(flags & stat.SF_IMMUTABLE)
+    if sys.platform == "darwin":
+        return bool(getattr(st, "st_flags", 0) & stat.SF_IMMUTABLE)
+    if sys.platform.startswith("linux"):
+        return _linux_immutable(path)
+    return False
 
 
-def seal(root: Path) -> None:
-    path = lockfile_path(root)
+def lockfile_sealed(root: Path) -> bool:
+    return is_sealed(lockfile_path(root))
+
+
+def sealed_files(root: Path, candidates: list[str]) -> list[str]:
+    """Which of these repo-relative paths are sealed (the lockfile included if it exists)."""
+    paths = list(candidates)
+    if LOCKFILE_NAME not in paths and lockfile_path(root).exists():
+        paths.append(LOCKFILE_NAME)
+    return sorted(p for p in paths if is_sealed(root / p))
+
+
+def seal(path: Path) -> None:
     if not path.exists():
-        raise SealError(f"{LOCKFILE_NAME} doesn't exist yet; run `agentlock init` first")
+        raise SealError(f"{path} doesn't exist")
     _set_flag(path, "schg")
 
 
-def unseal(root: Path) -> None:
-    _set_flag(lockfile_path(root), "noschg")
+def unseal(path: Path) -> None:
+    _set_flag(path, "noschg")
 
 
 @contextmanager
 def unsealed(root: Path) -> Iterator[None]:
     """Temporarily unseal the lockfile for writing, then seal it again if it was sealed."""
-    was_sealed = is_sealed(root)
+    path = lockfile_path(root)
+    was_sealed = is_sealed(path)
     if was_sealed:
-        unseal(root)
+        unseal(path)
     try:
         yield
     finally:
         if was_sealed:
-            seal(root)
+            seal(path)
 
 
 def _set_flag(path: Path, flag: str) -> None:
-    if sys.platform != "darwin":
-        raise SealError("sealing uses macOS chflags; it isn't supported on this platform yet")
-    result = subprocess.run(["sudo", "chflags", flag, str(path)], check=False)
+    """flag is "schg" or "noschg" (macOS names; translated to chattr on Linux)."""
+    if sys.platform == "darwin":
+        command = ["sudo", "chflags", flag, str(path)]
+    elif sys.platform.startswith("linux") and shutil.which("chattr"):
+        command = ["sudo", "chattr", "+i" if flag == "schg" else "-i", str(path)]
+    else:
+        raise SealError(
+            "sealing needs macOS (chflags) or Linux with chattr; it isn't supported here"
+        )
+    result = subprocess.run(command, check=False)
     if result.returncode != 0:
-        raise SealError(f"`sudo chflags {flag}` failed (wrong password or cancelled?)")
+        raise SealError(f"`{' '.join(command[:3])}` failed (wrong password or cancelled?)")
+
+
+def _linux_immutable(path: Path) -> bool:
+    if not shutil.which("lsattr"):
+        return False
+    result = subprocess.run(
+        ["lsattr", "-d", str(path)], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0 or not result.stdout:
+        return False
+    flags = result.stdout.split()[0]
+    return "i" in flags

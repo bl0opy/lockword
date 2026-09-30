@@ -5,6 +5,7 @@ from typer.testing import CliRunner
 
 from agentlock import store
 from agentlock.cli import app
+from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
 from agentlock.core.types import Lockfile
 from tests.conftest import commit_all, git
 
@@ -68,10 +69,13 @@ def test_init_locks_markers_and_installs_hooks(project):
     result = cli("init")
     assert result.exit_code == 0, result.output
     assert set(locks(project)) == LOCKED
-    assert (project / ".git" / "hooks" / "pre-commit").exists()
+    for name in ("pre-commit", "pre-merge-commit", "pre-push", "post-checkout"):
+        assert (project / ".git" / "hooks" / name).exists()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert command.endswith("-m agentlock hook claude")
+    assert command.endswith("-m agentlock.hook claude")
+    assert settings["hooks"]["PostToolUse"][0]["matcher"] == "*"
+    assert "SessionStart" in settings["hooks"]
     assert "github" not in result.output.lower()
 
 
@@ -206,10 +210,25 @@ def test_status_no_locks(repo, fake_core):
 
 
 def test_status_without_core(repo, no_core):
-    store.save_lockfile(repo, Lockfile(1, {"a.py::f": "x"}))
+    store.save_lockfile(repo, Lockfile(SCHEME_VERSION, {"a.py::f": "x"}))
     (repo / "a.py").write_text("def f():\n    pass\n")
     result = cli("status")
     assert result.exit_code == 1 and "not implemented" in result.output
+
+
+def test_sync_migrates_old_scheme(project):
+    (project / LOCKFILE_NAME).write_text('{"scheme_version": 1, "locks": {"a.py::f": "x"}}\n')
+    result = cli("sync")
+    assert result.exit_code == 0, result.output
+    assert "scheme" in result.output
+    assert store.load_lockfile(project).scheme_version == SCHEME_VERSION
+    assert set(locks(project)) == LOCKED
+
+
+def test_status_symlinked_source_is_not_scanned(project):
+    cli("init", "--no-claude")
+    (project / "link.py").symlink_to("app.py")
+    assert "link.py" not in cli("status").output
 
 
 def test_hook_claude_command(project):

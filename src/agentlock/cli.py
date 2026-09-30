@@ -3,18 +3,18 @@ from typing import Annotated
 
 import typer
 
-from agentlock import __version__, gitutil, ops, seal, store
-from agentlock.adapters import branch, claude_hook, precommit
-from agentlock.config import LOCKFILE_NAME
+from agentlock import gitutil, hook, ops, seal, store
+from agentlock.adapters import branch, claude_hook, githooks, precommit
+from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
 from agentlock.core.types import Lockfile, Verdict
-from agentlock.runner import FileChange, check_all
+from agentlock.runner import FileChange, check_all, format_report
 
 app = typer.Typer(
     help="Lock Python symbols so AI agents can read them but not change them.",
     no_args_is_help=True,
     add_completion=False,
 )
-hook_app = typer.Typer(help="Entry points called by agent tools.", no_args_is_help=True)
+hook_app = typer.Typer(help="Entry points called by agent tools and git.", no_args_is_help=True)
 app.add_typer(hook_app, name="hook")
 
 CORE_MISSING = "the agentlock core is not implemented yet (src/agentlock/core)"
@@ -50,7 +50,13 @@ def scan(repo: Path) -> dict[str, str]:
 
 
 def write_locks(repo: Path, current: dict[str, str]) -> None:
-    old = load_lockfile(repo).locks
+    try:
+        old = store.load_lockfile(repo).locks
+    except store.StoreError as e:
+        if "scheme" not in str(e):
+            fail(str(e))
+        warn(f"{e}; rewriting it with scheme {SCHEME_VERSION}")
+        old = {}
     if current == old and (repo / LOCKFILE_NAME).exists():
         typer.echo(f"{LOCKFILE_NAME} is up to date ({len(current)} lock(s))")
         return
@@ -72,17 +78,15 @@ def write_locks(repo: Path, current: dict[str, str]) -> None:
 
 
 def report(verdict: Verdict, checked: int) -> None:
-    if verdict.ok:
-        typer.echo(f"agentlock: {checked} file(s) ok")
-        return
-    for v in verdict.violations:
-        typer.echo(f"✗ {v.symbol} [{v.reason}] {v.message}")
-    typer.echo(f"agentlock: {len(verdict.violations)} violation(s)")
-    raise typer.Exit(1)
+    typer.echo(format_report(verdict, checked))
+    if not verdict.ok:
+        raise typer.Exit(1)
 
 
 def version_callback(value: bool) -> None:
     if value:
+        from agentlock import __version__
+
         typer.echo(f"agentlock {__version__}")
         raise typer.Exit()
 
@@ -99,10 +103,10 @@ def main(
 @app.command()
 def init(
     claude: Annotated[
-        bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hook.")
+        bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hooks.")
     ] = True,
 ) -> None:
-    """Lock every `# @lock` symbol and install the pre-commit and Claude Code hooks."""
+    """Lock every `# @lock` symbol and install the git and Claude Code hooks."""
     repo = root()
     try:
         write_locks(repo, ops.scan_locked(repo))
@@ -112,14 +116,17 @@ def init(
         fail(f"could not scan for locks: {e}")
 
     try:
-        typer.echo(precommit.install(repo))
+        for line in githooks.install(repo):
+            typer.echo(line)
     except gitutil.GitError:
-        warn("not a git repository; pre-commit hook not installed")
+        warn("not a git repository; git hooks not installed")
 
     if claude:
         typer.echo(claude_hook.install_settings(repo))
 
     typer.echo("\nnext: mark code with `# @lock`, then run `agentlock sync`")
+    if seal.supported() and not seal.lockfile_sealed(repo):
+        typer.echo(f"      run `agentlock seal` to make {LOCKFILE_NAME} immutable (asks for sudo)")
 
 
 @app.command()
@@ -132,32 +139,68 @@ def sync() -> None:
     write_locks(repo, scan(repo))
 
 
+def _seal_targets(repo: Path, files: list[Path] | None) -> list[Path]:
+    if not files:
+        return [seal.lockfile_path(repo)]
+    targets = []
+    for file in files:
+        path = file.resolve()
+        try:
+            path.relative_to(repo.resolve())
+        except ValueError:
+            fail(f"{file} is outside the repository")
+        targets.append(path)
+    return targets
+
+
 @app.command("seal")
-def seal_command() -> None:
-    """Make the lockfile system-immutable so only sudo can change it (asks for your password)."""
+def seal_command(
+    files: Annotated[
+        list[Path] | None, typer.Argument(help="Files to seal. Default: the lockfile.")
+    ] = None,
+) -> None:
+    """Make a file system-immutable so only sudo can change it (asks for your password).
+
+    With no arguments, seals the lockfile. Seal any file whose whole content must never change.
+    """
     repo = root()
-    if seal.is_sealed(repo):
-        typer.echo(f"{LOCKFILE_NAME} is already sealed")
-        return
-    try:
-        seal.seal(repo)
-    except seal.SealError as e:
-        fail(str(e))
-    typer.echo(f"sealed {LOCKFILE_NAME} — `agentlock sync` will ask for your password to update it")
+    for path in _seal_targets(repo, files):
+        name = path.relative_to(repo.resolve()).as_posix()
+        if not path.exists():
+            fail(f"{name} doesn't exist" + ("; run `agentlock init` first" if not files else ""))
+        if seal.is_sealed(path):
+            typer.echo(f"{name} is already sealed")
+            continue
+        try:
+            seal.seal(path)
+        except seal.SealError as e:
+            fail(str(e))
+        typer.echo(f"sealed {name}")
+    if not files:
+        typer.echo("`agentlock sync` will ask for your password to update it")
 
 
 @app.command("unseal")
-def unseal_command() -> None:
+def unseal_command(
+    files: Annotated[
+        list[Path] | None, typer.Argument(help="Files to unseal. Default: the lockfile.")
+    ] = None,
+) -> None:
     """Remove the seal, e.g. before switching branches (asks for your password)."""
     repo = root()
-    if not seal.is_sealed(repo):
-        typer.echo(f"{LOCKFILE_NAME} is not sealed")
-        return
-    try:
-        seal.unseal(repo)
-    except seal.SealError as e:
-        fail(str(e))
-    typer.echo(f"unsealed {LOCKFILE_NAME} — run `agentlock seal` when you're done")
+    for path in _seal_targets(repo, files):
+        name = path.relative_to(repo.resolve()).as_posix()
+        if not seal.is_sealed(path):
+            typer.echo(f"{name} is not sealed")
+            continue
+        try:
+            seal.unseal(path)
+        except seal.SealError as e:
+            fail(str(e))
+        typer.echo(
+            f"unsealed {name} — run `agentlock seal {name if files else ''}`".rstrip()
+            + " when you're done"
+        )
 
 
 @app.command()
@@ -183,9 +226,7 @@ def check(
         else:
             changes = collect_working(repo, files)
             lockfile = load_lockfile(repo)
-    except gitutil.GitError as e:
-        fail(str(e))
-    except store.StoreError as e:
+    except (gitutil.GitError, store.StoreError, precommit.LockfileTampered) as e:
         fail(str(e))
     for message in warnings:
         warn(message)
@@ -208,20 +249,24 @@ def collect_working(repo: Path, files: list[Path] | None) -> list[FileChange]:
     changes = []
     for path in paths:
         file = repo / path
-        after = file.read_text() if file.exists() else ""
+        after = file.read_text() if file.is_file() and not file.is_symlink() else ""
         changes.append(FileChange(path, gitutil.show_head(repo, path), after))
     return changes
 
 
 @app.command()
 def status() -> None:
-    """Compare the lockfile with the `# @lock` markers currently in your code."""
+    """Compare the lockfile with the `# @lock` markers in your code; list sealed files."""
     repo = root()
     locked = load_lockfile(repo).locks
     current = scan(repo)
+    try:
+        candidates = set(gitutil.tracked_files(repo)) | set(gitutil.source_files(repo))
+    except gitutil.GitError:
+        candidates = set(gitutil.source_files(repo))
+    sealed = seal.sealed_files(repo, sorted(candidates))
     if not locked and not current:
         typer.echo("no locks — mark code with `# @lock`")
-        return
     for symbol_id in sorted(locked.keys() | current.keys()):
         if symbol_id not in current:
             state = "missing"
@@ -232,9 +277,13 @@ def status() -> None:
         typer.echo(f"  {state:<9} {symbol_id}")
     if locked != current:
         typer.echo("run `agentlock sync` if these changes are yours")
-    if seal.is_sealed(repo):
-        typer.echo(f"{LOCKFILE_NAME}: sealed")
-    else:
+    if any(s not in locked for s in current):
+        typer.echo(
+            "unsynced markers are enforced by the Claude Code hook only; sync and commit them"
+        )
+    if sealed:
+        typer.echo("sealed: " + ", ".join(sealed))
+    elif seal.supported():
         typer.echo(f"{LOCKFILE_NAME}: not sealed (run `agentlock seal` to make it immutable)")
 
 
@@ -250,8 +299,36 @@ def demo(
 
 @hook_app.command("claude")
 def hook_claude() -> None:
-    """Claude Code PreToolUse hook (reads JSON on stdin)."""
-    raise typer.Exit(claude_hook.run())
+    """Claude Code PreToolUse/PostToolUse hook (reads JSON on stdin)."""
+    raise typer.Exit(hook.main(["claude"]))
+
+
+@hook_app.command("session-start")
+def hook_session_start() -> None:
+    """Claude Code SessionStart hook: prints the lock list for the agent."""
+    raise typer.Exit(hook.main(["session-start"]))
+
+
+@hook_app.command("pre-commit")
+def hook_pre_commit() -> None:
+    """git pre-commit / pre-merge-commit hook."""
+    raise typer.Exit(hook.main(["pre-commit"]))
+
+
+@hook_app.command(
+    "pre-push", context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
+)
+def hook_pre_push(ctx: typer.Context) -> None:
+    """git pre-push hook (refs on stdin)."""
+    raise typer.Exit(hook.main(["pre-push", *ctx.args]))
+
+
+@hook_app.command(
+    "post-checkout", context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
+)
+def hook_post_checkout(ctx: typer.Context) -> None:
+    """git post-checkout hook."""
+    raise typer.Exit(hook.main(["post-checkout", *ctx.args]))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
+
+os.environ["AGENTLOCK_ALLOW_ROOT"] = "1"  # CI containers run as root; the hook refuses otherwise
 
 from agentlock.core import normalize, policy, symbols
 from tests.fakes import FakeChecker, fake_extract_symbols, fake_symbol_hash
@@ -41,10 +44,17 @@ def no_core(monkeypatch) -> None:
         monkeypatch.setattr(module, name, stub)
 
 
-def git(root: Path, *args: str) -> str:
+def git(root: Path, *args: str, input: str | None = None) -> str:
     return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        ["git", *args], cwd=root, check=True, capture_output=True, text=True, input=input
     ).stdout
+
+
+@pytest.fixture(autouse=True)
+def snapshot_cache(tmp_path, monkeypatch) -> Path:
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("AGENTLOCK_CACHE_DIR", str(cache))
+    return cache
 
 
 @pytest.fixture

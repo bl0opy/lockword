@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -32,26 +33,49 @@ EDITS = [
         'return f"hi {name}!"',
     ),
 ]
+SHELL_EDIT = "sed -i.bak 's/k.strip()/k.lower()/' app.py && rm -f app.py.bak"
 
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
 
 
+def _hook(payload: dict) -> tuple[int, str, str]:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    code = claude_hook.run(io.StringIO(json.dumps(payload)), stdout, stderr)
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
 def _simulate(root: Path, old: str, new: str) -> tuple[int, str]:
     payload = {
         "hook_event_name": "PreToolUse",
         "cwd": str(root),
+        "tool_use_id": "demo-edit",
         "tool_name": "Edit",
         "tool_input": {"file_path": str(root / "app.py"), "old_string": old, "new_string": new},
     }
-    stderr = io.StringIO()
-    code = claude_hook.run(io.StringIO(json.dumps(payload)), io.StringIO(), stderr)
-    return code, stderr.getvalue()
+    code, _, err = _hook(payload)
+    return code, err
+
+
+def _shell(root: Path, command: str) -> str:
+    base = {"cwd": str(root), "tool_use_id": "demo-bash", "tool_name": "Bash"}
+    pre = {**base, "hook_event_name": "PreToolUse", "tool_input": {"command": command}}
+    code, out, err = _hook(pre)
+    if code != claude_hook.ALLOW:
+        return "BLOCKED before running: " + err.strip()
+    subprocess.run(command, shell=True, cwd=root, check=False, capture_output=True)
+    post = {**base, "hook_event_name": "PostToolUse", "tool_input": {"command": command}}
+    _, out, _ = _hook(post)
+    if not out.strip():
+        return "allowed, nothing locked changed"
+    return "ran, then UNDONE: " + json.loads(out)["reason"]
 
 
 def run_demo(keep: bool = False) -> int:
     root = Path(tempfile.mkdtemp(prefix="agentlock-demo-"))
+    cache = Path(tempfile.mkdtemp(prefix="agentlock-demo-cache-"))
+    os.environ["AGENTLOCK_CACHE_DIR"] = str(cache)
     try:
         _git(root, "init", "-q")
         (root / "app.py").write_text(SAMPLE)
@@ -69,8 +93,13 @@ def run_demo(keep: bool = False) -> int:
             print(f"→ {title}: {'BLOCKED' if code == claude_hook.BLOCK else 'allowed'}")
             if message:
                 print("  " + message.strip().replace("\n", "\n  "))
+        print(f"→ agent runs `{SHELL_EDIT}`:")
+        print("  " + _shell(root, SHELL_EDIT).replace("\n", "\n  "))
+        final = "unchanged" if (root / "app.py").read_text() == SAMPLE else "CHANGED"
+        print(f"\napp.py after all that: {final}")
         return 0
     finally:
+        shutil.rmtree(cache, ignore_errors=True)
         if keep:
             print(f"\nkept {root}")
         else:
