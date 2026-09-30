@@ -455,7 +455,7 @@ def handle_post(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
     if not notes:
         return ALLOW
     reason = (
-        "agentlock undid changes to locked code made by this tool call:\n"
+        "agentlock undid changes made by this tool call:\n"
         + "\n".join(notes)
         + "\nLocked symbols are read-only. Redo any legitimate edits without touching them; "
         "if a locked symbol must change, ask the human."

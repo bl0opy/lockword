@@ -84,10 +84,18 @@ can't verify a change, the change is rejected.
 
 The hook also keeps enforcement switched on: it blocks edits to `.agentlock.json`, `.git/`, sealed
 files and agentlock's own code; edits to Claude settings that remove or weaken its hooks (matcher,
-event, command, `disableAllHooks`); and the few shell commands that switch checks off (`--no-verify`
-and `-n`, `hooksPath`, `.git/hooks`, `sudo`, `chflags`/`chattr`, `agentlock sync|init|seal`,
-writes to the lockfile or settings — reading them with `cat` or `git diff` is fine). It refuses to
-run as root.
+event, command, `disableAllHooks`, the deny rule below); and the few shell commands that switch
+checks off (`--no-verify` and `-n`, `hooksPath`, `.git/hooks`, `sudo`, `chflags`/`chattr`,
+`agentlock sync|init|seal`, writes to the lockfile or settings — reading them with `cat` or
+`git diff` is fine). The PostToolUse check covers the settings files, the git hook scripts and
+`core.hooksPath` too, so a shell command that weakens them is undone. It refuses to run as root.
+
+`init` also adds Claude Code's own permission rule `Edit(.agentlock.json)` to `permissions.deny`.
+Claude Code evaluates deny rules before hooks and in every permission mode, and applies them to
+`sed`, `tee` and shell redirects as well.
+
+Content that matches `HEAD` after a tool call came from git (`checkout`, `pull`, `merge`, `stash`),
+not from the agent's editor, and is left alone; commits that arrive that way are checked at push.
 
 ### 2. git hooks
 
@@ -103,8 +111,9 @@ lockfile that differs from it and from `HEAD` fails the commit); otherwise from 
 warning. `agentlock check --base main` reads lock state from the merge base, so a branch can't
 unlock code by editing `.agentlock.json`.
 
-Both hooks are pinned to the Python that ran `agentlock init`, so they work without `agentlock` on
-`PATH`. If you reinstall or move that environment, re-run `agentlock init`.
+All hooks are pinned to the Python that ran `agentlock init`, so they work without `agentlock` on
+`PATH`. If you reinstall or move that environment, re-run `agentlock init`; `agentlock doctor`
+tells you when that's needed.
 
 ### 3. Sealing (Tier 2)
 
@@ -145,6 +154,7 @@ They answer different questions and compose well.
 | `agentlock sync` | Rewrite `.agentlock.json` from the markers in your code |
 | `agentlock check [--staged \| --base <ref> \| files...]` | Run the policy; exits 1 on violations. No args = working tree vs `HEAD`. `--base main` checks a whole branch |
 | `agentlock status` | Compare the lockfile with your markers; list sealed files |
+| `agentlock doctor` | Check every layer is installed, current and able to run; exits 1 with fixes otherwise |
 | `agentlock seal [files...]` / `unseal [files...]` | Make files system-immutable, or undo it (asks for your password). Default: the lockfile |
 | `agentlock demo` | Temp repo showing a blocked edit, an allowed edit, and a shell edit being undone |
 

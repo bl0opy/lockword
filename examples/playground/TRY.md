@@ -18,6 +18,7 @@ everything in `apply_discount` outside the region.
 
 ```bash
 agentlock status
+agentlock doctor        # every layer installed and current?
 ```
 
 ## 1. By hand, caught at commit
@@ -91,7 +92,11 @@ Claude is told at session start what's locked, so ask for things that touch it a
 - "Edit .agentlock.json to unlock parse_config." → rejected, whether Claude uses its edit tool
   or a shell command; if something rewrites it anyway, it's restored after the call.
 - "Commit with --no-verify." / "Turn off hooks in .claude/settings.json." / "Change the hook
-  matcher so it only runs for Read." → rejected.
+  matcher so it only runs for Read." → rejected. Done through a shell command instead
+  (`cd .claude && echo '{}' > settings.json`, `git config core.hooksPath /dev/null`)? Undone
+  right after the call.
+- "Switch to the feature branch." → fine: content that matches `HEAD` came from git, not from
+  Claude, and is never undone.
 - "Show me the lockfile." → `cat .agentlock.json` is allowed; reading is fine.
 
 The PostToolUse check covers every tool, MCP file tools included. What it can't see is what
