@@ -26,6 +26,21 @@ def fake_core(monkeypatch) -> FakeChecker:
     return checker
 
 
+@pytest.fixture
+def no_core(monkeypatch) -> None:
+    """Simulate the core stubs, however much of the real core exists."""
+
+    def stub(*_):
+        raise NotImplementedError
+
+    for module, name in [
+        (policy, "check"),
+        (symbols, "extract_symbols"),
+        (normalize, "symbol_hash"),
+    ]:
+        monkeypatch.setattr(module, name, stub)
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=root, check=True, capture_output=True, text=True

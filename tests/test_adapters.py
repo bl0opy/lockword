@@ -62,7 +62,7 @@ def test_safe_check_fails_closed_on_exception(fake_core):
     assert "kaboom" in verdict.violations[0].message
 
 
-def test_safe_check_fails_closed_on_stub():
+def test_safe_check_fails_closed_on_stub(no_core):
     verdict = safe_check(FileChange("a.py", None, ""), Lockfile(1, {}))
     assert not verdict.ok and "not implemented" in verdict.violations[0].message
 

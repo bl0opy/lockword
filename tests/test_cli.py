@@ -80,7 +80,7 @@ def test_init_no_claude(project):
     assert not (project / ".claude").exists()
 
 
-def test_init_without_core_still_installs_hooks(repo):
+def test_init_without_core_still_installs_hooks(repo, no_core):
     (repo / "app.py").write_text(SOURCE)
     result = cli("init")
     assert result.exit_code == 0
@@ -107,7 +107,7 @@ def test_sync_after_human_edit_updates_hash(project):
     assert locks(project)["app.py::parse_config"] != before
 
 
-def test_sync_without_core_errors(repo):
+def test_sync_without_core_errors(repo, no_core):
     (repo / "app.py").write_text(SOURCE)
     result = cli("sync")
     assert result.exit_code == 1 and "not implemented" in result.output
@@ -182,7 +182,7 @@ def test_check_rejects_mixed_modes(project):
     assert cli("check", "--staged", "--base", "main").exit_code == 1
 
 
-def test_check_fails_closed_without_core(repo):
+def test_check_fails_closed_without_core(repo, no_core):
     (repo / "app.py").write_text(SOURCE)
     result = cli("check")
     assert result.exit_code == 1 and "parse_error" in result.output
@@ -205,7 +205,7 @@ def test_status_no_locks(repo, fake_core):
     assert "no locks" in cli("status").output
 
 
-def test_status_without_core(repo):
+def test_status_without_core(repo, no_core):
     store.save_lockfile(repo, Lockfile(1, {"a.py::f": "x"}))
     (repo / "a.py").write_text("def f():\n    pass\n")
     result = cli("status")
@@ -236,6 +236,6 @@ def test_demo(fake_core):
     assert "greet: allowed" in result.output
 
 
-def test_demo_without_core():
+def test_demo_without_core(no_core):
     result = cli("demo")
     assert result.exit_code == 1 and "implemented" in result.output
