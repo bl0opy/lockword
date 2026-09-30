@@ -1,10 +1,18 @@
 import json
+import re
 import sys
 from pathlib import Path
 from typing import TextIO
 
 from agentlock import gitutil, store
-from agentlock.config import PROTECTED_PATHS, SOURCE_SUFFIX
+from agentlock.config import (
+    BLOCKED_SHELL_PATTERNS,
+    COMMIT_NO_VERIFY_PATTERN,
+    HOOK_ARGS,
+    PROTECTED_PATHS,
+    SETTINGS_NAMES,
+    SOURCE_SUFFIX,
+)
 from agentlock.runner import FileChange, safe_check
 
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write"}
@@ -81,6 +89,21 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
         return ALLOW
 
     path = _resolve(file_path, payload.get("cwd"))
+    current = path.read_text() if path.exists() else None
+    try:
+        after = post_edit_text(tool_name, tool_input, current)
+    except EditMismatch:
+        return ALLOW  # the tool itself will reject this edit; nothing would be written
+
+    if is_claude_settings(path):
+        problem = settings_problem(current, after)
+        if problem:
+            return _block(stderr, f"agentlock: this edit to {path.name} {problem}; not allowed.")
+        return ALLOW
+
+    if ".git" in path.parts:
+        return _block(stderr, "agentlock: files inside .git are managed by the human.")
+
     root = gitutil.find_root(path.parent if path.parent.exists() else Path(payload.get("cwd", ".")))
     rel = _relative(path, root)
     if rel is None:
@@ -88,17 +111,10 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
     if rel in PROTECTED_PATHS:
         return _block(
             stderr,
-            f"agentlock: {rel} is managed by the human via the agentlock CLI; "
-            "agents may not edit it.",
+            f"agentlock: {rel} is managed by the human; agents may not edit it.",
         )
     if not rel.endswith(SOURCE_SUFFIX):
         return ALLOW
-
-    current = path.read_text() if path.exists() else None
-    try:
-        after = post_edit_text(tool_name, tool_input, current)
-    except EditMismatch:
-        return ALLOW  # the tool itself will reject this edit; nothing would be written
 
     try:
         lockfile = store.load_lockfile(root)
@@ -111,21 +127,60 @@ def handle_edit(payload: dict, stderr: TextIO) -> int:
     return _block(stderr, verdict.agent_message())
 
 
-def handle_bash(payload: dict, stdout: TextIO) -> int:
+def is_claude_settings(path: Path) -> bool:
+    return path.parent.name == ".claude" and path.name in SETTINGS_NAMES
+
+
+def settings_problem(current: str | None, after: str) -> str | None:
+    """Why this Claude settings edit weakens enforcement, or None if it's fine."""
+    try:
+        settings = json.loads(after or "{}")
+    except json.JSONDecodeError:
+        return "would leave invalid JSON (hooks would stop loading)"
+    if isinstance(settings, dict) and settings.get("disableAllHooks"):
+        return "turns on disableAllHooks"
+    hook = f"agentlock {HOOK_ARGS}"
+    if current and hook in current and hook not in after:
+        return "removes the agentlock hook"
+    return None
+
+
+def blocked_shell_reason(command: str) -> str | None:
+    for pattern, reason in BLOCKED_SHELL_PATTERNS.items():
+        if re.search(pattern, command):
+            return reason
+
+    without_quotes = re.sub(r"'[^']*'|\"[^\"]*\"", "''", command)
+    if re.search(COMMIT_NO_VERIFY_PATTERN, without_quotes):
+        return "skips the pre-commit hook (-n)"
+
+    return None
+
+
+def handle_bash(payload: dict, stdout: TextIO, stderr: TextIO) -> int:
     command = (payload.get("tool_input") or {}).get("command", "")
+
+    reason = blocked_shell_reason(command)
+    if reason:
+        return _block(
+            stderr,
+            f"agentlock: blocked — this command {reason}. Lock state and enforcement hooks are "
+            "human-only. Use `agentlock status` or `agentlock check` to inspect locks; if a lock "
+            "must change, ask the human to do it.",
+        )
+
     root = gitutil.find_root(Path(payload.get("cwd") or Path.cwd()))
     try:
         locked_files = {s.split("::", 1)[0] for s in store.load_lockfile(root).locks}
     except store.StoreError:
         locked_files = set()
-    watched = sorted(locked_files | set(PROTECTED_PATHS))
-    hits = [p for p in watched if p in command or Path(p).name in command.split()]
+    hits = [p for p in sorted(locked_files) if p in command or Path(p).name in command.split()]
     if not hits:
         return ALLOW
     warning = (
-        f"agentlock: this shell command references {', '.join(hits)}, which contains locked code "
-        "or lock state. Shell writes aren't checked here — do not modify locked symbols; "
-        "the git pre-commit hook and CI will reject such changes."
+        f"agentlock: this shell command references {', '.join(hits)}, which contains locked "
+        "code. Shell writes aren't checked here — do not modify locked symbols; the git "
+        "pre-commit hook will reject such changes."
     )
     output = {
         "systemMessage": warning,
@@ -152,9 +207,9 @@ def run(
             return _block(stderr, f"agentlock: internal error, failing closed: {e!r}")
     if tool_name == "Bash":
         try:
-            return handle_bash(payload, stdout)
-        except Exception:
-            return ALLOW
+            return handle_bash(payload, stdout, stderr)
+        except Exception as e:
+            return _block(stderr, f"agentlock: internal error, failing closed: {e!r}")
     return ALLOW
 
 

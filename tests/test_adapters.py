@@ -324,3 +324,90 @@ def test_install_settings_refreshes_stale_interpreter(tmp_path):
     entries = json.loads(settings.read_text())["hooks"]["PreToolUse"]
     assert len(entries) == 1
     assert not entries[0]["hooks"][0]["command"].startswith("/old/")
+
+
+# --- tamper protection ----------------------------------------------------
+
+
+def bash(root, command):
+    return run_hook({"tool_name": "Bash", "cwd": str(root), "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sed -i '' 's/abc/def/' .agentlock.json",
+        "python -c \"import json; json.dump({}, open('.agentlock.json', 'w'))\"",
+        "jq 'del(.locks)' .agentlock.json > /tmp/x && mv /tmp/x .agentlock.json",
+        "cat .agentlock.json",
+        "agentlock sync",
+        "agentlock init --no-claude",
+        "rm .git/hooks/pre-commit",
+        "git config core.hooksPath /dev/null",
+        "git commit --no-verify -m wip",
+        "git commit -n -m wip",
+        "git commit -anm wip",
+        "echo '{\"disableAllHooks\": true}' > .claude/settings.local.json",
+        "chflags nouchg app.py",
+    ],
+)
+def test_hook_blocks_tampering_commands(app_repo, command):
+    code, _, err = bash(app_repo, command)
+    assert code == 2, command
+    assert "human-only" in err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentlock status",
+        "agentlock check --staged",
+        "git commit -m 'add -n flag handling'",
+        "git commit -am 'update'",
+        "git status && git diff",
+        "pytest -q",
+        "ls -la .claude",
+    ],
+)
+def test_hook_allows_harmless_commands(app_repo, command):
+    assert bash(app_repo, command)[0] == 0, command
+
+
+@pytest.mark.parametrize("path", [".git/hooks/pre-commit", ".git/config"])
+def test_hook_blocks_git_dir_edits(app_repo, path):
+    payload = {"tool_name": "Write", "cwd": str(app_repo)}
+    payload["tool_input"] = {"file_path": str(app_repo / path), "content": "#!/bin/sh\n"}
+    code, _, err = run_hook(payload)
+    assert code == 2 and ".git" in err
+
+
+def settings_edit(root, name, content):
+    payload = {"tool_name": "Write", "cwd": str(root)}
+    payload["tool_input"] = {"file_path": str(root / ".claude" / name), "content": content}
+    return run_hook(payload)
+
+
+def test_hook_protects_claude_settings(app_repo):
+    claude_hook.install_settings(app_repo)
+    settings = json.loads((app_repo / ".claude" / "settings.json").read_text())
+
+    assert settings_edit(app_repo, "settings.json", "{}")[0] == 2
+    assert settings_edit(app_repo, "settings.json", "not json")[0] == 2
+    disabled = json.dumps({**settings, "disableAllHooks": True})
+    assert settings_edit(app_repo, "settings.json", disabled)[0] == 2
+    assert settings_edit(app_repo, "settings.local.json", '{"disableAllHooks": true}')[0] == 2
+
+    harmless = json.dumps({**settings, "model": "opus"})
+    assert settings_edit(app_repo, "settings.json", harmless)[0] == 0
+    assert settings_edit(app_repo, "settings.local.json", '{"model": "opus"}')[0] == 0
+
+
+def test_hook_protects_user_level_claude_settings(tmp_path):
+    home_settings = tmp_path / "home" / ".claude"
+    home_settings.mkdir(parents=True)
+    payload = {"tool_name": "Write", "cwd": str(tmp_path)}
+    payload["tool_input"] = {
+        "file_path": str(home_settings / "settings.json"),
+        "content": '{"disableAllHooks": true}',
+    }
+    assert run_hook(payload)[0] == 2

@@ -4,6 +4,21 @@ import sys
 SCHEME_VERSION = 1
 LOCKFILE_NAME = ".agentlock.json"
 PROTECTED_PATHS = (LOCKFILE_NAME,)
+SETTINGS_NAMES = ("settings.json", "settings.local.json")  # inside any .claude/ directory
+
+# Shell commands an agent may not run: they touch lock state or switch enforcement off.
+BLOCKED_SHELL_PATTERNS = {
+    r"agentlock\.json": "reads or writes the lockfile",
+    r"\bagentlock\s+(sync|init)\b": "rewrites the lockfile",
+    r"\.git/hooks": "touches git hooks",
+    r"core\.hooksPath": "redirects git hooks",
+    r"--no-verify": "skips the pre-commit hook",
+    r"\.claude/settings": "edits Claude Code settings",
+    r"disableAllHooks": "disables Claude Code hooks",
+    r"\bchflags\b": "changes file protection flags",
+}
+# Checked with quoted text removed, so a commit message mentioning "-n" is fine.
+COMMIT_NO_VERIFY_PATTERN = r"\bgit\b[^;&|]*\bcommit\b[^;&|]*\s-[a-zA-Z]*n"
 MARKER = "# @lock"
 REGION_START = "# @lock-start"  # followed by a name: "# @lock-start db-settings"
 REGION_END = "# @lock-end"
