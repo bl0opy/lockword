@@ -18,10 +18,13 @@ agentlock init
 ## Try it
 
 ```bash
-scripts/playground.sh            # throwaway repo with six locks already set up
+scripts/playground.sh            # builds ./playground: its own git repo with six locks set up
+scripts/playground.sh --reset    # start over (unseals first if you sealed it)
 ```
 
-It prints the path; `cd` there and follow `TRY.md` (by hand, then with Claude Code).
+`cd playground` and follow `TRY.md`. `playground/` is git-ignored here; its source lives in
+`examples/playground/`. To try the Claude Code hook, open `playground/` itself as the project;
+Claude Code only reads hooks from the folder it was opened in.
 
 ## 30-second quickstart
 

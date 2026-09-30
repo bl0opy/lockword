@@ -36,7 +36,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["PLAN.md", "tests/fixtures"]
+extend-exclude = ["PLAN.md", "tests/fixtures", "playground"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
