@@ -4,13 +4,13 @@ from typing import Annotated
 import typer
 
 from lockword import gitutil, hook, ops, seal, store
-from lockword.adapters import branch, ci, claude_hook, githooks, precommit
+from lockword.adapters import branch, ci, claude_hook, codex_hook, githooks, precommit
 from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
 from lockword.core.types import Lockfile, Verdict
 from lockword.runner import FileChange, check_all, format_report
 
 app = typer.Typer(
-    help="Lock Python symbols so AI agents can read them but not change them.",
+    help="Lock code so AI coding agents can read it but not change it.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -105,6 +105,14 @@ def init(
     claude: Annotated[
         bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hooks.")
     ] = True,
+    codex: Annotated[
+        bool | None,
+        typer.Option(
+            "--codex/--no-codex",
+            help="Install the OpenAI Codex hooks (default: if .codex/ exists or codex is on PATH).",
+            show_default=False,
+        ),
+    ] = None,
     ci_check: Annotated[
         bool,
         typer.Option("--ci/--no-ci", help="Write a GitHub Actions workflow that checks every PR."),
@@ -127,6 +135,12 @@ def init(
 
     if claude:
         typer.echo(claude_hook.install_settings(repo))
+    if codex is None:
+        import shutil
+
+        codex = (repo / ".codex").is_dir() or shutil.which("codex") is not None
+    if codex:
+        typer.echo(codex_hook.install_settings(repo))
     if ci_check:
         typer.echo(ci.install_workflow(repo))
 
@@ -365,6 +379,21 @@ def doctor() -> None:
         if settings.get("disableAllHooks"):
             bad("disableAllHooks is on", "remove it from .claude/settings.json")
 
+    codex_path = repo / codex_hook.HOOKS_FILE
+    if codex_path.exists():
+        try:
+            codex_settings = json.loads(codex_path.read_text() or "{}")
+        except json.JSONDecodeError:
+            codex_settings = None
+        if codex_settings is None:
+            bad(f"{codex_hook.HOOKS_FILE} is not valid JSON", "fix it, then lockword init --codex")
+        elif not codex_hook.has_lockword_hooks(codex_settings):
+            bad("Codex hooks missing or weakened", "lockword init --codex")
+        elif hook_command("codex") not in json.dumps(codex_settings):
+            bad("Codex hooks point at another Python", "lockword init --codex")
+        else:
+            ok("Codex hooks: PreToolUse, PostToolUse, SessionStart (approve them with /hooks)")
+
     if not Path(sys.executable).exists():
         bad("the pinned Python is gone", "lockword init")
     if claude_hook.running_as_root():
@@ -429,6 +458,12 @@ def demo(
 def hook_claude() -> None:
     """Claude Code PreToolUse/PostToolUse hook (reads JSON on stdin)."""
     raise typer.Exit(hook.main(["claude"]))
+
+
+@hook_app.command("codex")
+def hook_codex() -> None:
+    """OpenAI Codex PreToolUse/PostToolUse/SessionStart hook (reads JSON on stdin)."""
+    raise typer.Exit(hook.main(["codex"]))
 
 
 @hook_app.command("session-start")

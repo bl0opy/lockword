@@ -15,6 +15,7 @@ SKIP_DIRS = frozenset({".git", ".venv", "venv", "node_modules", "__pycache__", "
 
 CLAUDE_HOOK_ARGS = "claude"  # PreToolUse and PostToolUse; the hook reads hook_event_name
 SESSION_START_ARGS = "session-start"
+CODEX_HOOK_ARGS = "codex"  # every Codex event; the hook reads hook_event_name
 HOOK_MATCHER = "*"  # every tool, MCP tools included: the outcome check must see all writes
 # Hook commands from before the rename (and pre-v1 installs); `init` replaces them.
 LEGACY_HOOK_COMMANDS = ("agentlock hook claude", "-m agentlock.hook", "lockword hook claude")
@@ -68,6 +69,7 @@ BLOCKED_SHELL_PATTERNS = {
 GUARDED_PATH_PATTERNS = {
     r"lockword\.json": "writes the lockfile",
     r"\.claude[\\/]settings": "edits Claude Code settings",
+    r"\.codex[\\/](hooks\.json|config\.toml)": "edits Codex hook settings",
 }
 # Commands that only read: `cat .lockword.json` is fine, `sed -i ... .lockword.json` is not.
 READ_ONLY_COMMANDS = frozenset(

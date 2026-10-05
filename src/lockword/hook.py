@@ -5,6 +5,7 @@ is imported only when a file actually needs checking.
 
     claude            Claude Code PreToolUse / PostToolUse (JSON on stdin)
     session-start     Claude Code SessionStart: prints the lock list for the agent
+    codex             OpenAI Codex PreToolUse / PostToolUse / SessionStart (JSON on stdin)
     pre-commit        git pre-commit and pre-merge-commit: staged changes vs HEAD
     pre-push          git pre-push: commits being pushed vs what the remote has (refs on stdin)
     post-checkout     git post-checkout: warn when a sealed file doesn't match HEAD
@@ -28,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
         from lockword.adapters import claude_hook
 
         return claude_hook.run(io.StringIO(payload))
+    if event == "codex":
+        from lockword.adapters import codex_hook
+
+        return codex_hook.run()
     if event == "session-start":
         from lockword.adapters import claude_hook
 

@@ -55,6 +55,9 @@ class ToolCall:
     # current text (None = file absent) -> text after the edit; raises CannotSimulate.
     # None: this agent's edit format can't be simulated; the post check still undoes it.
     simulate: Callable[[str | None], str] | None = None
+    # False: when the edit can't be simulated exactly, let it run and rely on the post check
+    # instead of blocking (an agent whose matching we only approximate, like Codex patches).
+    strict: bool = True
     command: str = ""
 
 
@@ -77,9 +80,9 @@ class ConfigGuard:
 
 
 def config_guards() -> list[ConfigGuard]:
-    from lockword.adapters import claude_hook
+    from lockword.adapters import claude_hook, codex_hook
 
-    return [claude_hook.CONFIG_GUARD]
+    return [claude_hook.CONFIG_GUARD, codex_hook.CONFIG_GUARD]
 
 
 # --- helpers ----------------------------------------------------------------------------------
@@ -194,6 +197,8 @@ def check_edit(call: ToolCall) -> Decision:
     try:
         after = call.simulate(current)
     except CannotSimulate as e:
+        if not call.strict:
+            return ALLOW  # post undoes any change to locked code
         # The agent's own matching may be looser than ours (curly quotes, whitespace), so the
         # tool might still apply this. We can't verify the result up front: fail closed.
         return Decision(

@@ -295,3 +295,21 @@ def test_init_adds_lockfile_deny_rule(project):
     cli("init")
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     assert "Edit(.lockword.json)" in settings["permissions"]["deny"]
+
+
+def test_init_installs_codex_hooks_only_when_codex_is_around(project, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert cli("init").exit_code == 0
+    assert not (project / ".codex").exists()
+
+    (project / ".codex").mkdir()
+    result = cli("init")
+    assert result.exit_code == 0, result.output
+    assert "/hooks" in result.output
+    assert (project / ".codex" / "hooks.json").exists()
+
+
+def test_init_codex_flag_forces_install(project, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert cli("init", "--codex").exit_code == 0
+    assert (project / ".codex" / "hooks.json").exists()
