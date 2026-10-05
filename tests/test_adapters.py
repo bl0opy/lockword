@@ -456,3 +456,34 @@ def test_hook_protects_user_level_claude_settings(tmp_path):
         "content": '{"disableAllHooks": true}',
     }
     assert run_hook(payload)[0] == 2
+
+
+# --- audit log ------------------------------------------------------------
+
+
+def test_blocked_edit_is_recorded_in_the_audit_log(app_repo):
+    from typer.testing import CliRunner
+
+    from lockword.cli import app
+    from lockword.snapshot import cache_dir
+
+    code, _, _ = run_hook(edit_payload(app_repo, "return 1", "return 99"))
+    assert code == 2
+    entries = [
+        json.loads(line) for line in (cache_dir(app_repo) / "audit.jsonl").read_text().splitlines()
+    ]
+    assert entries[-1]["agent"] == "claude"
+    assert entries[-1]["action"] == "blocked"
+    assert entries[-1]["path"].endswith("app.py")
+    assert "return 99" not in json.dumps(entries)  # metadata only, never the code itself
+
+    output = CliRunner().invoke(app, ["log"]).output
+    assert "claude  blocked" in output and "app.py" in output
+
+
+def test_log_with_nothing_recorded(app_repo):
+    from typer.testing import CliRunner
+
+    from lockword.cli import app
+
+    assert "no blocked or undone" in CliRunner().invoke(app, ["log"]).output

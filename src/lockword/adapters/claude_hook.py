@@ -77,7 +77,7 @@ def post_edit_text(tool_name: str, tool_input: dict, current: str | None) -> str
 def to_call(payload: dict) -> guard.ToolCall:
     tool_name = payload.get("tool_name", "")
     tool_input = payload.get("tool_input") or {}
-    common = {"cwd": payload.get("cwd"), "call_id": payload.get("tool_use_id")}
+    common = {"agent": "claude", "cwd": payload.get("cwd"), "call_id": payload.get("tool_use_id")}
     if tool_name in READ_ONLY_TOOLS:
         return guard.ToolCall(kind="read", **common)
     if tool_name in EDIT_TOOLS:

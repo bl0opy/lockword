@@ -47,6 +47,7 @@ class CannotSimulate(Exception):
 
 @dataclass(frozen=True)
 class ToolCall:
+    agent: str  # "claude", "codex", ...: recorded in the audit log
     kind: Literal["read", "edit", "shell", "other"]
     cwd: str | None
     call_id: str | None
@@ -90,6 +91,29 @@ def root_for(cwd: str | None) -> Path:
 
 def locked_paths(lockfile: Lockfile) -> set[str]:
     return {symbol_id.split("::", 1)[0] for symbol_id in lockfile.locks}
+
+
+def audit(root: Path, call: ToolCall, action: str, message: str) -> None:
+    """Append one line to the local audit log. Metadata only: never file contents."""
+    import json
+    import time
+
+    entry = {
+        "time": round(time.time(), 3),
+        "agent": call.agent,
+        "action": action,  # "blocked" (before the call) or "undone" (after it)
+        "tool": call.kind,
+        "path": call.file_path,
+        "command": call.command[:200] or None,
+        "message": message[:2000],
+    }
+    try:
+        path = snapshot.cache_dir(root) / "audit.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError:
+        pass  # the log is a record, not enforcement: never fail a call over it
 
 
 def running_as_root() -> bool:
@@ -260,6 +284,13 @@ def check_shell(call: ToolCall, lockfile: Lockfile) -> Decision:
 
 
 def pre(call: ToolCall) -> Decision:
+    decision = _pre(call)
+    if decision.block:
+        audit(root_for(call.cwd), call, "blocked", decision.block)
+    return decision
+
+
+def _pre(call: ToolCall) -> Decision:
     if call.kind == "read":
         return ALLOW
     if running_as_root():
@@ -363,12 +394,14 @@ def post(call: ToolCall) -> str | None:
     snapshot.drop(root, call.call_id)
     if not notes:
         return None
-    return (
+    message = (
         "lockword undid changes made by this tool call:\n"
         + "\n".join(notes)
         + "\nLocked symbols are read-only. Redo any legitimate edits without touching them; "
         "if a locked symbol must change, ask the human."
     )
+    audit(root, call, "undone", message)
+    return message
 
 
 def from_git(root: Path, rel: str, content: str | None) -> bool:

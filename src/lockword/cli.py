@@ -384,6 +384,38 @@ def doctor() -> None:
 
 
 @app.command()
+def log(
+    limit: Annotated[int, typer.Option("-n", help="How many entries to show.")] = 20,
+    as_json: Annotated[bool, typer.Option("--json", help="Print raw JSON lines.")] = False,
+) -> None:
+    """Show what agents tried to do to locked code in this repo, newest last."""
+    import json
+    import time
+
+    from lockword.snapshot import cache_dir
+
+    path = cache_dir(root()) / "audit.jsonl"
+    lines = path.read_text().splitlines() if path.exists() else []
+    if not lines:
+        typer.echo("no blocked or undone agent actions recorded in this repo")
+        return
+    for line in lines[-limit:]:
+        if as_json:
+            typer.echo(line)
+            continue
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry.get("time", 0)))
+        target = entry.get("path") or entry.get("command") or entry.get("tool")
+        first = (entry.get("message") or "").splitlines()[0:2]
+        typer.echo(f"{when}  {entry.get('agent')}  {entry.get('action')}  {target}")
+        for text in first[1:] or first:
+            typer.echo(f"    {text.strip()[:160]}")
+
+
+@app.command()
 def demo(
     keep: Annotated[bool, typer.Option("--keep", help="Keep the demo repo on disk.")] = False,
 ) -> None:

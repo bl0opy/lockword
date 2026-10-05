@@ -42,7 +42,8 @@ dev = [
 lockword = "lockword.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/bl0opy/lockword"
+Homepage = "https://lockword.dev"
+Source = "https://github.com/bl0opy/lockword"
 Issues = "https://github.com/bl0opy/lockword/issues"
 
 [tool.hatch.version]
