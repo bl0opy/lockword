@@ -4,13 +4,30 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lockword"
-version = "0.1.0"
-description = "Lock Python functions and classes so AI coding agents can read them but not change them."
+dynamic = ["version"]
+description = "Lock functions, classes and regions so AI coding agents can read them but not change them."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "FSL-1.1-ALv2"
+license-files = ["LICENSE.md"]
+authors = [{ name = "Ayan C" }]
+keywords = ["ai", "agents", "claude-code", "codex", "code-protection", "git-hooks", "lock"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+# tree-sitter is pinned exactly: a grammar change alters parse trees, and with them every hash.
 dependencies = [
-    "typer==0.27.2",
+    "typer>=0.12,<1",
     "tree-sitter==0.26.0",
     "tree-sitter-python==0.25.0",
 ]
@@ -23,6 +40,17 @@ dev = [
 
 [project.scripts]
 lockword = "lockword.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/bl0opy/lockword"
+Issues = "https://github.com/bl0opy/lockword/issues"
+
+[tool.hatch.version]
+path = "src/lockword/__init__.py"
+
+# Only the package, its tests and user docs: plans and design notes stay out of the sdist.
+[tool.hatch.build.targets.sdist]
+include = ["/src/lockword", "/tests", "/README.md", "/LICENSE.md", "/pyproject.toml"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lockword"]
