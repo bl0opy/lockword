@@ -2,7 +2,7 @@
 
 import pytest
 
-from agentlock.core import normalize, symbols
+from lockword.core import normalize, symbols
 
 pytestmark = pytest.mark.core
 

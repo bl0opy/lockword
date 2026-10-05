@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from agentlock import gitutil, seal, store
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile
-from agentlock.runner import FileChange
+from lockword import gitutil, seal, store
+from lockword.config import LOCKFILE_NAME
+from lockword.core.types import Lockfile
+from lockword.runner import FileChange
 
 
 class LockfileTampered(Exception):
@@ -56,7 +56,7 @@ def lock_state(root: Path) -> Lockfile:
     ):
         raise LockfileTampered(
             f"the staged {LOCKFILE_NAME} differs from the sealed lockfile on disk. If you just "
-            f"ran `agentlock sync`, `git add {LOCKFILE_NAME}` again; otherwise something wrote "
+            f"ran `lockword sync`, `git add {LOCKFILE_NAME}` again; otherwise something wrote "
             "the index behind your back."
         )
     return store.parse_lockfile(on_disk)

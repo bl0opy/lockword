@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from agentlock import seal, store
-from agentlock.adapters import githooks, precommit
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile
+from lockword import seal, store
+from lockword.adapters import githooks, precommit
+from lockword.config import LOCKFILE_NAME
+from lockword.core.types import Lockfile
 from tests.conftest import commit_all, git
 from tests.fakes import fake_extract_symbols, fake_symbol_hash
 
@@ -112,7 +112,7 @@ def test_sealed_lockfile_is_the_truth_for_pre_commit(app_repo, monkeypatch):
 def test_sealed_lockfile_synced_but_not_staged_is_used(app_repo, monkeypatch):
     """Human ran sync (sudo wrote the sealed file) and forgot `git add`: the disk version wins."""
     (app_repo / "app.py").write_text(SOURCE.replace("return 1", "return 9"))
-    lock(app_repo, "app.py", "locked")  # like `agentlock sync`
+    lock(app_repo, "app.py", "locked")  # like `lockword sync`
     git(app_repo, "add", "app.py")
     sealed(monkeypatch, app_repo)
     assert run_pre_commit()[0] == 0

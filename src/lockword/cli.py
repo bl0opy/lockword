@@ -3,11 +3,11 @@ from typing import Annotated
 
 import typer
 
-from agentlock import gitutil, hook, ops, seal, store
-from agentlock.adapters import branch, claude_hook, githooks, precommit
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
-from agentlock.core.types import Lockfile, Verdict
-from agentlock.runner import FileChange, check_all, format_report
+from lockword import gitutil, hook, ops, seal, store
+from lockword.adapters import branch, claude_hook, githooks, precommit
+from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
+from lockword.core.types import Lockfile, Verdict
+from lockword.runner import FileChange, check_all, format_report
 
 app = typer.Typer(
     help="Lock Python symbols so AI agents can read them but not change them.",
@@ -17,7 +17,7 @@ app = typer.Typer(
 hook_app = typer.Typer(help="Entry points called by agent tools and git.", no_args_is_help=True)
 app.add_typer(hook_app, name="hook")
 
-CORE_MISSING = "the agentlock core is not implemented yet (src/agentlock/core)"
+CORE_MISSING = "the lockword core is not implemented yet (src/lockword/core)"
 
 
 def fail(message: str) -> None:
@@ -85,9 +85,9 @@ def report(verdict: Verdict, checked: int) -> None:
 
 def version_callback(value: bool) -> None:
     if value:
-        from agentlock import __version__
+        from lockword import __version__
 
-        typer.echo(f"agentlock {__version__}")
+        typer.echo(f"lockword {__version__}")
         raise typer.Exit()
 
 
@@ -124,9 +124,9 @@ def init(
     if claude:
         typer.echo(claude_hook.install_settings(repo))
 
-    typer.echo("\nnext: mark code with `# @lock`, then run `agentlock sync`")
+    typer.echo("\nnext: mark code with `# @lock`, then run `lockword sync`")
     if seal.supported() and not seal.lockfile_sealed(repo):
-        typer.echo(f"      run `agentlock seal` to make {LOCKFILE_NAME} immutable (asks for sudo)")
+        typer.echo(f"      run `lockword seal` to make {LOCKFILE_NAME} immutable (asks for sudo)")
 
 
 @app.command()
@@ -167,7 +167,7 @@ def seal_command(
     for path in _seal_targets(repo, files):
         name = path.relative_to(repo.resolve()).as_posix()
         if not path.exists():
-            fail(f"{name} doesn't exist" + ("; run `agentlock init` first" if not files else ""))
+            fail(f"{name} doesn't exist" + ("; run `lockword init` first" if not files else ""))
         if seal.is_sealed(path):
             typer.echo(f"{name} is already sealed")
             continue
@@ -177,7 +177,7 @@ def seal_command(
             fail(str(e))
         typer.echo(f"sealed {name}")
     if not files:
-        typer.echo("`agentlock sync` will ask for your password to update it")
+        typer.echo("`lockword sync` will ask for your password to update it")
 
 
 @app.command("unseal")
@@ -198,7 +198,7 @@ def unseal_command(
         except seal.SealError as e:
             fail(str(e))
         typer.echo(
-            f"unsealed {name} — run `agentlock seal {name if files else ''}`".rstrip()
+            f"unsealed {name} — run `lockword seal {name if files else ''}`".rstrip()
             + " when you're done"
         )
 
@@ -276,7 +276,7 @@ def status() -> None:
             state = "ok" if locked[symbol_id] == current[symbol_id] else "modified"
         typer.echo(f"  {state:<9} {symbol_id}")
     if locked != current:
-        typer.echo("run `agentlock sync` if these changes are yours")
+        typer.echo("run `lockword sync` if these changes are yours")
     if any(s not in locked for s in current):
         typer.echo(
             "unsynced markers are enforced by the Claude Code hook only; sync and commit them"
@@ -284,7 +284,7 @@ def status() -> None:
     if sealed:
         typer.echo("sealed: " + ", ".join(sealed))
     elif seal.supported():
-        typer.echo(f"{LOCKFILE_NAME}: not sealed (run `agentlock seal` to make it immutable)")
+        typer.echo(f"{LOCKFILE_NAME}: not sealed (run `lockword seal` to make it immutable)")
 
 
 @app.command()
@@ -295,7 +295,7 @@ def doctor() -> None:
     import shutil
     import sys
 
-    from agentlock.config import GIT_HOOKS, LOCKFILE_DENY_RULE, hook_command
+    from lockword.config import GIT_HOOKS, LOCKFILE_DENY_RULE, hook_command
 
     repo = root()
     problems = 0
@@ -313,9 +313,9 @@ def doctor() -> None:
             n = len(store.load_lockfile(repo).locks)
             ok(f"{LOCKFILE_NAME}: {n} lock(s), scheme {SCHEME_VERSION}")
         except store.StoreError as e:
-            bad(str(e), "agentlock sync")
+            bad(str(e), "lockword sync")
     else:
-        bad(f"{LOCKFILE_NAME} missing", "agentlock init")
+        bad(f"{LOCKFILE_NAME} missing", "lockword init")
 
     try:
         hooks_dir = gitutil.hooks_dir(repo)
@@ -324,10 +324,10 @@ def doctor() -> None:
             text = hook.read_text() if hook.exists() else ""
             if hook_command(name) in text and os.access(hook, os.X_OK):
                 ok(f"git {name} hook")
-            elif "agentlock" in text:
-                bad(f"git {name} hook points at another Python", "agentlock init")
+            elif "lockword" in text:
+                bad(f"git {name} hook points at another Python", "lockword init")
             else:
-                bad(f"git {name} hook missing or foreign", "agentlock init")
+                bad(f"git {name} hook missing or foreign", "lockword init")
         hooks_path = gitutil.config_get(repo, "core.hooksPath")
         if hooks_path:
             bad(
@@ -343,22 +343,22 @@ def doctor() -> None:
     except json.JSONDecodeError:
         settings = None
     if settings is None:
-        bad(f"{settings_path.relative_to(repo)} is not valid JSON", "fix it, then agentlock init")
-    elif not claude_hook.has_agentlock_hooks(settings):
-        bad("Claude Code hooks missing or weakened", "agentlock init")
+        bad(f"{settings_path.relative_to(repo)} is not valid JSON", "fix it, then lockword init")
+    elif not claude_hook.has_lockword_hooks(settings):
+        bad("Claude Code hooks missing or weakened", "lockword init")
     elif hook_command("claude") not in json.dumps(settings):
-        bad("Claude Code hooks point at another Python", "agentlock init")
+        bad("Claude Code hooks point at another Python", "lockword init")
     else:
         ok("Claude Code hooks: PreToolUse, PostToolUse, SessionStart")
         if LOCKFILE_DENY_RULE in claude_hook.deny_rules(settings):
             ok(f"permission rule {LOCKFILE_DENY_RULE}")
         else:
-            bad(f"permission rule {LOCKFILE_DENY_RULE} missing", "agentlock init")
+            bad(f"permission rule {LOCKFILE_DENY_RULE} missing", "lockword init")
         if settings.get("disableAllHooks"):
             bad("disableAllHooks is on", "remove it from .claude/settings.json")
 
     if not Path(sys.executable).exists():
-        bad("the pinned Python is gone", "agentlock init")
+        bad("the pinned Python is gone", "lockword init")
     if claude_hook.running_as_root():
         bad("running as root: root clears seals", "run agents as a normal user")
     if seal.supported():
@@ -380,7 +380,7 @@ def demo(
     keep: Annotated[bool, typer.Option("--keep", help="Keep the demo repo on disk.")] = False,
 ) -> None:
     """Create a sample repo and show a blocked and an allowed agent edit."""
-    from agentlock.demo import run_demo
+    from lockword.demo import run_demo
 
     raise typer.Exit(run_demo(keep=keep))
 

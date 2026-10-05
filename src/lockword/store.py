@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
-from agentlock.core.types import Lockfile
+from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
+from lockword.core.types import Lockfile
 
 
 class StoreError(Exception):
@@ -23,7 +23,7 @@ def parse_lockfile(text: str | None) -> Lockfile:
     version = data.get("scheme_version", SCHEME_VERSION)
     if version != SCHEME_VERSION:
         raise StoreError(
-            f"{LOCKFILE_NAME} uses hash scheme {version}, this agentlock expects {SCHEME_VERSION}"
+            f"{LOCKFILE_NAME} uses hash scheme {version}, this lockword expects {SCHEME_VERSION}"
         )
     locks = data.get("locks", {})
     if not isinstance(locks, dict):

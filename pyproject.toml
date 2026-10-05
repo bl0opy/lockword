@@ -3,7 +3,7 @@ requires = ["hatchling==1.32.4"]
 build-backend = "hatchling.build"
 
 [project]
-name = "agentlock"
+name = "lockword"
 version = "0.1.0"
 description = "Lock Python functions and classes so AI coding agents can read them but not change them."
 readme = "README.md"
@@ -22,10 +22,10 @@ dev = [
 ]
 
 [project.scripts]
-agentlock = "agentlock.cli:app"
+lockword = "lockword.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/agentlock"]
+packages = ["src/lockword"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

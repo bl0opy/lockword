@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from agentlock import gitutil, store
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
-from agentlock.core.types import Lockfile
+from lockword import gitutil, store
+from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
+from lockword.core.types import Lockfile
 from tests.conftest import commit_all, git
 
 

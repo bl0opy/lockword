@@ -1,6 +1,6 @@
 """Before/after snapshots of locked files, taken in PreToolUse and checked in PostToolUse.
 
-Stored outside the repo (`~/.cache/agentlock/<repo id>/<tool_use_id>.json`) so a tool call
+Stored outside the repo (`~/.cache/lockword/<repo id>/<tool_use_id>.json`) so a tool call
 can't edit its own snapshot as part of the same change. Parallel tool calls have distinct
 `tool_use_id`s, so they don't share snapshots.
 """
@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agentlock.config import LOCKFILE_NAME, SNAPSHOT_MAX_AGE_SECONDS
+from lockword.config import LOCKFILE_NAME, SNAPSHOT_MAX_AGE_SECONDS
 
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
@@ -27,10 +27,10 @@ class Snapshot:
 
 
 def cache_dir(root: Path) -> Path:
-    base = os.environ.get("AGENTLOCK_CACHE_DIR") or os.environ.get("XDG_CACHE_HOME")
+    base = os.environ.get("LOCKWORD_CACHE_DIR") or os.environ.get("XDG_CACHE_HOME")
     base_path = Path(base).expanduser() if base else Path.home() / ".cache"
     repo_id = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
-    return base_path / "agentlock" / repo_id
+    return base_path / "lockword" / repo_id
 
 
 def _file(root: Path, tool_use_id: str | None) -> Path:
@@ -91,7 +91,7 @@ def load(root: Path, tool_use_id: str | None) -> Snapshot | None:
 
 
 def _hooks_path(root: Path) -> str | None:
-    from agentlock import gitutil
+    from lockword import gitutil
 
     try:
         return gitutil.config_get(root, "core.hooksPath")

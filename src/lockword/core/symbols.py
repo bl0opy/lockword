@@ -59,9 +59,9 @@ from collections import deque
 import tree_sitter_python as tspython
 from tree_sitter import Language, Node, Parser
 
-from agentlock.config import MARKER, REGION_END, REGION_START
-from agentlock.core.normalize import unify_newlines
-from agentlock.core.types import ParseError, Span, Symbol, SymbolId
+from lockword.config import MARKER, REGION_END, REGION_START
+from lockword.core.normalize import unify_newlines
+from lockword.core.types import ParseError, Span, Symbol, SymbolId
 
 PARSER = Parser(Language(tspython.language()))
 DEFINITIONS = ("function_definition", "class_definition")

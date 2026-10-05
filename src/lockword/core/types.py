@@ -48,7 +48,7 @@ _REASON_HINTS = {
     "or moved",
     "locked_shadowed": "a locked name may not be redefined, reassigned, imported or wrapped in "
     "the same scope; that would replace the locked code without editing it",
-    "parse_error": "the resulting file could not be verified; agentlock fails closed",
+    "parse_error": "the resulting file could not be verified; lockword fails closed",
 }
 
 
@@ -60,8 +60,8 @@ class Verdict:
     def agent_message(self) -> str:
         """Concise message fed back to an AI agent on rejection."""
         if self.ok:
-            return "agentlock: ok"
-        lines = ["agentlock blocked this change:"]
+            return "lockword: ok"
+        lines = ["lockword blocked this change:"]
         lines += [f"- {v.symbol} [{v.reason}]: {v.message}" for v in self.violations]
         reasons = dict.fromkeys(v.reason for v in self.violations)
         lines += [f"Note: {_REASON_HINTS[r]}." for r in reasons if r in _REASON_HINTS]

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-os.environ["AGENTLOCK_ALLOW_ROOT"] = "1"  # CI containers run as root; the hook refuses otherwise
+os.environ["LOCKWORD_ALLOW_ROOT"] = "1"  # CI containers run as root; the hook refuses otherwise
 
-from agentlock.core import normalize, policy, symbols
+from lockword.core import normalize, policy, symbols
 from tests.fakes import FakeChecker, fake_extract_symbols, fake_symbol_hash
 
 
@@ -53,7 +53,7 @@ def git(root: Path, *args: str, input: str | None = None, check: bool = True) ->
 @pytest.fixture(autouse=True)
 def snapshot_cache(tmp_path, monkeypatch) -> Path:
     cache = tmp_path / "cache"
-    monkeypatch.setenv("AGENTLOCK_CACHE_DIR", str(cache))
+    monkeypatch.setenv("LOCKWORD_CACHE_DIR", str(cache))
     return cache
 
 

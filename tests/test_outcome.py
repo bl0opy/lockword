@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from agentlock import paths, snapshot, store
-from agentlock.adapters import claude_hook
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile
+from lockword import paths, snapshot, store
+from lockword.adapters import claude_hook
+from lockword.config import LOCKFILE_NAME
+from lockword.core.types import Lockfile
 from tests.fakes import fake_extract_symbols, fake_symbol_hash
 
 SOURCE = "# @lock\ndef locked():\n    return 1\n\n\ndef free():\n    return 2\n"
@@ -194,7 +194,7 @@ def test_mcp_tool_is_covered(app_repo):
 
 
 def test_root_guard(app_repo, monkeypatch):
-    monkeypatch.delenv("AGENTLOCK_ALLOW_ROOT")
+    monkeypatch.delenv("LOCKWORD_ALLOW_ROOT")
     monkeypatch.setattr(claude_hook.os, "geteuid", lambda: 0)
     code, _, err = run_hook(pre(app_repo))
     assert code == 2 and "root" in err
@@ -220,7 +220,7 @@ def write_settings(root, content, name="settings.json"):
         lambda s: s["hooks"].update(PostToolUse=[]),
         lambda s: s["hooks"].update(SessionStart=[]),
         lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0].update(
-            command="true # agentlock hook claude"
+            command="true # lockword hook claude"
         ),
         lambda s: s["hooks"]["PreToolUse"][0]["hooks"][0].update(type="prompt"),
         lambda s: s.update(hooks={"PostToolUse": s["hooks"]["PreToolUse"]}),
@@ -270,19 +270,19 @@ def test_true_case_restores_on_disk_spelling(tmp_path):
 
 
 def test_lockfile_and_git_checks_ignore_case(app_repo):
-    assert paths.is_lockfile(".AGENTLOCK.JSON")
+    assert paths.is_lockfile(".LOCKWORD.JSON")
     assert paths.inside_git_dir(app_repo / ".GIT" / "hooks" / "pre-commit")
     assert paths.is_claude_settings(app_repo / ".Claude" / "Settings.local.json")
 
 
-def test_hook_blocks_edits_to_agentlock_itself(app_repo):
+def test_hook_blocks_edits_to_lockword_itself(app_repo):
     payload = {"tool_name": "Write", "cwd": str(app_repo)}
     payload["tool_input"] = {
         "file_path": str(claude_hook.enforcer_paths()[0] / "core" / "policy.py"),
         "content": "",
     }
     code, _, err = run_hook(payload)
-    assert code == 2 and "agentlock itself" in err
+    assert code == 2 and "lockword itself" in err
 
 
 def test_hook_blocks_edits_to_sealed_file(app_repo, monkeypatch):
@@ -356,7 +356,7 @@ def test_weakened_settings_written_by_shell_are_restored(app_repo):
     run_hook(pre(app_repo, tool_input={"command": "cd .claude && echo '{}' > settings.json"}))
     settings.write_text("{}")
     _, out, _ = run_hook(post(app_repo))
-    assert "weakens agentlock" in decision(out)["reason"]
+    assert "weakens lockword" in decision(out)["reason"]
     assert settings.read_text() == good
 
     run_hook(pre(app_repo))
@@ -368,7 +368,7 @@ def test_weakened_settings_written_by_shell_are_restored(app_repo):
 
 
 def test_removed_git_hook_and_hookspath_are_restored(app_repo):
-    from agentlock.adapters import githooks
+    from lockword.adapters import githooks
     from tests.conftest import git
 
     githooks.install(app_repo)

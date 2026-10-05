@@ -2,7 +2,7 @@ import shlex
 import sys
 
 SCHEME_VERSION = 2
-LOCKFILE_NAME = ".agentlock.json"
+LOCKFILE_NAME = ".lockword.json"
 PROTECTED_PATHS = (LOCKFILE_NAME,)
 SETTINGS_NAMES = ("settings.json", "settings.local.json")  # inside any .claude/ directory
 MARKER = "# @lock"
@@ -16,7 +16,8 @@ SKIP_DIRS = frozenset({".git", ".venv", "venv", "node_modules", "__pycache__", "
 CLAUDE_HOOK_ARGS = "claude"  # PreToolUse and PostToolUse; the hook reads hook_event_name
 SESSION_START_ARGS = "session-start"
 HOOK_MATCHER = "*"  # every tool, MCP tools included: the outcome check must see all writes
-LEGACY_HOOK_COMMAND = "agentlock hook claude"  # pre-v1 settings entry, replaced by init
+# Hook commands from before the rename (and pre-v1 installs); `init` replaces them.
+LEGACY_HOOK_COMMANDS = ("agentlock hook claude", "-m agentlock.hook", "lockword hook claude")
 # Native Claude Code deny rule: evaluated before hooks, in every permission mode, and applied by
 # Claude Code to `sed`/`tee`/redirect targets in Bash as well. A bare filename matches at any depth.
 LOCKFILE_DENY_RULE = f"Edit({LOCKFILE_NAME})"
@@ -50,7 +51,7 @@ EDIT_TOOLS = frozenset({"Edit", "MultiEdit", "Write"})
 # Shell commands an agent may not run: they change lock state or switch enforcement off.
 # Matched case-insensitively (git config keys are case-insensitive, APFS paths too).
 BLOCKED_SHELL_PATTERNS = {
-    r"\bagentlock\s+(sync|init|seal|unseal)\b": "changes the lockfile or its seal",
+    r"\blockword\s+(sync|init|seal|unseal)\b": "changes the lockfile or its seal",
     r"\bsudo\b|\bdoas\b": "runs as root",
     r"\.git[\\/]hooks": "touches git hooks",
     r"hookspath": "redirects git hooks",
@@ -65,10 +66,10 @@ BLOCKED_SHELL_PATTERNS = {
 }
 # Paths that may be read from a shell but not written: `cat` is fine, `sed -i` is not.
 GUARDED_PATH_PATTERNS = {
-    r"agentlock\.json": "writes the lockfile",
+    r"lockword\.json": "writes the lockfile",
     r"\.claude[\\/]settings": "edits Claude Code settings",
 }
-# Commands that only read: `cat .agentlock.json` is fine, `sed -i ... .agentlock.json` is not.
+# Commands that only read: `cat .lockword.json` is fine, `sed -i ... .lockword.json` is not.
 READ_ONLY_COMMANDS = frozenset(
     {"cat", "head", "tail", "less", "more", "grep", "rg", "jq", "diff", "wc", "file", "stat", "ls"}
 )
@@ -83,11 +84,11 @@ GIT_HOOKS = ("pre-commit", "pre-merge-commit", "pre-push", "post-checkout")
 SNAPSHOT_MAX_AGE_SECONDS = 6 * 3600
 
 
-def agentlock_command(args: str) -> str:
-    """Pin hooks to the interpreter agentlock is installed in, so they work regardless of PATH."""
-    return f"{shlex.quote(sys.executable)} -m agentlock {args}"
+def lockword_command(args: str) -> str:
+    """Pin hooks to the interpreter lockword is installed in, so they work regardless of PATH."""
+    return f"{shlex.quote(sys.executable)} -m lockword {args}"
 
 
 def hook_command(args: str) -> str:
     """Lightweight entry point (no typer import) for hooks that run on every tool call."""
-    return f"{shlex.quote(sys.executable)} -m agentlock.hook {args}"
+    return f"{shlex.quote(sys.executable)} -m lockword.hook {args}"

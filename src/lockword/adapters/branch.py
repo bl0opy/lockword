@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from agentlock import gitutil, store
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile
-from agentlock.runner import FileChange
+from lockword import gitutil, store
+from lockword.config import LOCKFILE_NAME
+from lockword.core.types import Lockfile
+from lockword.runner import FileChange
 
 
 def collect_between(root: Path, base: str, head: str) -> tuple[list[FileChange], bool]:

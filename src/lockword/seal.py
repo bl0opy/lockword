@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from agentlock.config import LOCKFILE_NAME
+from lockword.config import LOCKFILE_NAME
 
 
 class SealError(Exception):

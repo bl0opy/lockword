@@ -14,12 +14,12 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from agentlock import gitutil, seal, store
-from agentlock.adapters import branch, precommit
-from agentlock.config import GIT_HOOKS, LOCKFILE_NAME, hook_command
-from agentlock.runner import check_all, format_report
+from lockword import gitutil, seal, store
+from lockword.adapters import branch, precommit
+from lockword.config import GIT_HOOKS, LOCKFILE_NAME, hook_command
+from lockword.runner import check_all, format_report
 
-MARKER_LINE = "# installed by agentlock"
+MARKER_LINE = "# installed by lockword"
 
 
 def hook_script(name: str) -> str:
@@ -36,7 +36,7 @@ def install(root: Path) -> list[str]:
         if (
             hook.exists()
             and MARKER_LINE not in hook.read_text()
-            and "agentlock" not in hook.read_text()
+            and "lockword" not in hook.read_text()
         ):
             messages.append(
                 f"{name} hook exists at {hook}; not modified. Add this line to it: "
@@ -60,7 +60,7 @@ def pre_commit(stdout: TextIO | None = None, stderr: TextIO | None = None) -> in
         changes, warnings = precommit.collect(root)
         lockfile = precommit.lock_state(root)
     except (gitutil.GitError, store.StoreError, precommit.LockfileTampered) as e:
-        _print(f"agentlock: {e}", stderr)
+        _print(f"lockword: {e}", stderr)
         return 1
     for warning in warnings:
         _print(f"warning: {warning}", stderr)
@@ -77,7 +77,7 @@ def pre_push(
     try:
         root = gitutil.repo_root()
     except gitutil.GitError as e:
-        _print(f"agentlock: {e}", stderr)
+        _print(f"lockword: {e}", stderr)
         return 1
     failed = False
     checked = 0
@@ -95,7 +95,7 @@ def pre_push(
             changes, lockfile_changed = branch.collect_between(root, base, local_sha)
             lockfile = push_lock_state(root, base, local_sha, lockfile_changed, stderr)
         except (gitutil.GitError, store.StoreError) as e:
-            _print(f"agentlock: {e}", stderr)
+            _print(f"lockword: {e}", stderr)
             return 1
         verdict = check_all(changes, lockfile)
         checked += len(changes)
@@ -104,7 +104,7 @@ def pre_push(
             _print(format_report(verdict, len(changes)), stdout)
             failed = True
     if not failed:
-        _print(f"agentlock: {checked} file(s) ok", stdout)
+        _print(f"lockword: {checked} file(s) ok", stdout)
     return 1 if failed else 0
 
 
@@ -121,7 +121,7 @@ def push_base(root: Path, local_sha: str, remote_sha: str) -> str | None:
 
 def push_lock_state(root: Path, base: str, head: str, changed: bool, stderr: TextIO):
     """Sealed lockfile on disk = the truth. Otherwise the pushed lockfile, with a warning if
-    it differs from what the remote has (only a human runs `agentlock sync`, but nothing
+    it differs from what the remote has (only a human runs `lockword sync`, but nothing
     proves it without a seal)."""
     if seal.lockfile_sealed(root):
         return store.parse_lockfile((root / LOCKFILE_NAME).read_text())
@@ -150,11 +150,11 @@ def post_checkout(args: list[str], stderr: TextIO | None = None) -> int:
             stale.append(rel)
     if stale:
         _print(
-            "!!! agentlock: git could not update these sealed files, so they still have the "
+            "!!! lockword: git could not update these sealed files, so they still have the "
             "previous branch's content:\n"
             + "\n".join(f"    {p}" for p in stale)
-            + "\n    Run `agentlock unseal <file>`, then `git checkout -- <file>`, then "
-            "`agentlock seal <file>`.",
+            + "\n    Run `lockword unseal <file>`, then `git checkout -- <file>`, then "
+            "`lockword seal <file>`.",
             stderr,
         )
     return 0

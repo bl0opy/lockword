@@ -12,7 +12,7 @@ fixtures/core/
     config.json      # optional
 ```
 
-The lockfile is built from `before.py`, as if `agentlock sync` ran on it.
+The lockfile is built from `before.py`, as if `lockword sync` ran on it.
 
 `expected.json`:
 

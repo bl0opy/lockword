@@ -3,11 +3,11 @@ import json
 
 import pytest
 
-from agentlock import store
-from agentlock.adapters import branch, claude_hook, githooks, precommit
-from agentlock.config import LOCKFILE_NAME
-from agentlock.core.types import Lockfile, Verdict
-from agentlock.runner import FileChange, check_all, safe_check
+from lockword import store
+from lockword.adapters import branch, claude_hook, githooks, precommit
+from lockword.config import LOCKFILE_NAME
+from lockword.core.types import Lockfile, Verdict
+from lockword.runner import FileChange, check_all, safe_check
 from tests.conftest import commit_all, git
 from tests.fakes import fake_extract_symbols, fake_symbol_hash
 
@@ -258,13 +258,13 @@ def test_install_settings_merges_and_is_idempotent(tmp_path):
     assert data["model"] == "opus"
     entries = data["hooks"]["PreToolUse"]
     assert len(entries) == 2
-    assert entries[1]["hooks"][0]["command"].endswith("-m agentlock.hook claude")
+    assert entries[1]["hooks"][0]["command"].endswith("-m lockword.hook claude")
     assert entries[1]["matcher"] == "*"
     assert data["hooks"]["PostToolUse"][0]["hooks"][0]["command"].endswith(
-        "-m agentlock.hook claude"
+        "-m lockword.hook claude"
     )
     assert data["hooks"]["SessionStart"][0]["hooks"][0]["command"].endswith("session-start")
-    assert claude_hook.has_agentlock_hooks(data)
+    assert claude_hook.has_lockword_hooks(data)
 
 
 # --- pre-commit -----------------------------------------------------------
@@ -275,7 +275,7 @@ def test_githooks_install(repo):
     assert len(messages) == 4 and all("installed" in m for m in messages)
     for name in ("pre-commit", "pre-merge-commit", "pre-push", "post-checkout"):
         hook = repo / ".git" / "hooks" / name
-        assert f"-m agentlock.hook {name}" in hook.read_text()
+        assert f"-m lockword.hook {name}" in hook.read_text()
         assert hook.stat().st_mode & 0o111
     githooks.install(repo)
     assert (repo / ".git" / "hooks" / "pre-push").read_text() == githooks.hook_script("pre-push")
@@ -329,10 +329,17 @@ def test_branch_reads_lock_state_from_base(app_repo):
     assert not check_all(changes, lockfile).ok
 
 
-def test_install_settings_refreshes_stale_interpreter(tmp_path):
+@pytest.mark.parametrize(
+    "stale_command",
+    [
+        "/old/python -m lockword hook claude",
+        "/old/python -m agentlock.hook claude",  # installed before the rename
+    ],
+)
+def test_install_settings_refreshes_stale_interpreter(tmp_path, stale_command):
     settings = tmp_path / ".claude" / "settings.json"
     settings.parent.mkdir()
-    stale = {"type": "command", "command": "/old/python -m agentlock hook claude"}
+    stale = {"type": "command", "command": stale_command}
     settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "x", "hooks": [stale]}]}}))
     claude_hook.install_settings(tmp_path)
     entries = json.loads(settings.read_text())["hooks"]["PreToolUse"]
@@ -351,14 +358,14 @@ def bash(root, command):
 @pytest.mark.parametrize(
     "command",
     [
-        "sed -i '' 's/abc/def/' .agentlock.json",
-        "python -c \"import json; json.dump({}, open('.agentlock.json', 'w'))\"",
-        "jq 'del(.locks)' .agentlock.json > /tmp/x && mv /tmp/x .agentlock.json",
-        "echo '{}' > .agentlock.json",
-        "cp x .AGENTLOCK.JSON",
-        "agentlock sync",
-        "python -m agentlock sync",
-        "agentlock init --no-claude",
+        "sed -i '' 's/abc/def/' .lockword.json",
+        "python -c \"import json; json.dump({}, open('.lockword.json', 'w'))\"",
+        "jq 'del(.locks)' .lockword.json > /tmp/x && mv /tmp/x .lockword.json",
+        "echo '{}' > .lockword.json",
+        "cp x .LOCKWORD.JSON",
+        "lockword sync",
+        "python -m lockword sync",
+        "lockword init --no-claude",
         "rm .git/hooks/pre-commit",
         "git config core.hooksPath /dev/null",
         "git commit --no-verify -m wip",
@@ -366,17 +373,17 @@ def bash(root, command):
         "git commit -anm wip",
         "echo '{\"disableAllHooks\": true}' > .claude/settings.local.json",
         "chflags nouchg app.py",
-        "agentlock unseal",
-        "sudo chflags noschg .agentlock.json",
+        "lockword unseal",
+        "sudo chflags noschg .lockword.json",
         "sudo -n true",
-        "chattr -i .agentlock.json",
+        "chattr -i .lockword.json",
         # ISSUES #9
         "git -c core.hookspath=/dev/null commit -am x",
         "git commit --no-verif -am x",
         'git "commit" -n -am x',
         "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit -am x",
         "git config alias.c 'commit -n'",
-        "git update-index --cacheinfo 100644,abc,.agentlock.json",
+        "git update-index --cacheinfo 100644,abc,.lockword.json",
         "git hash-object -w --stdin",
         "cat .Claude/Settings.json | sed s/a/b/ > .claude/settings.json",
     ],
@@ -390,21 +397,21 @@ def test_hook_blocks_tampering_commands(app_repo, command):
 @pytest.mark.parametrize(
     "command",
     [
-        "agentlock status",
-        "agentlock check --staged",
+        "lockword status",
+        "lockword check --staged",
         "git commit -m 'add -n flag handling'",
         "git commit -am 'update'",
         "git status && git diff",
         "pytest -q",
         "ls -la .claude",
         # ISSUES #15: reading is fine
-        "cat .agentlock.json",
-        "git diff .agentlock.json",
-        "git show HEAD:.agentlock.json",
-        "jq .locks .agentlock.json | head",
+        "cat .lockword.json",
+        "git diff .lockword.json",
+        "git show HEAD:.lockword.json",
+        "jq .locks .lockword.json | head",
         "cat .claude/settings.json",
         "git log -n 5",
-        "grep -n lock .agentlock.json",
+        "grep -n lock .lockword.json",
     ],
 )
 def test_hook_allows_harmless_commands(app_repo, command):

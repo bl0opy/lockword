@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from agentlock.config import SCHEME_VERSION
-from agentlock.core import normalize, policy, symbols
-from agentlock.core.types import Lockfile
+from lockword.config import SCHEME_VERSION
+from lockword.core import normalize, policy, symbols
+from lockword.core.types import Lockfile
 
 CASES_DIR = Path(__file__).parent / "fixtures" / "core"
 CASES = sorted(p for p in CASES_DIR.iterdir() if p.is_dir()) if CASES_DIR.exists() else []

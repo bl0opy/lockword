@@ -25,9 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-import agentlock
-from agentlock import gitutil, paths, seal, snapshot, store
-from agentlock.config import (
+import lockword
+from lockword import gitutil, paths, seal, snapshot, store
+from lockword.config import (
     BLOCKED_SHELL_PATTERNS,
     GIT_HOOKS,
     GUARDED_PATH_PATTERNS,
@@ -35,10 +35,10 @@ from agentlock.config import (
     READ_ONLY_COMMANDS,
     READ_ONLY_GIT_SUBCOMMANDS,
 )
-from agentlock.core.types import Lockfile
-from agentlock.runner import FileChange, safe_check
+from lockword.core.types import Lockfile
+from lockword.runner import FileChange, safe_check
 
-MARKER_LINE = "# installed by agentlock"  # same line adapters/githooks.py writes
+MARKER_LINE = "# installed by lockword"  # same line adapters/githooks.py writes
 
 
 class CannotSimulate(Exception):
@@ -76,7 +76,7 @@ class ConfigGuard:
 
 
 def config_guards() -> list[ConfigGuard]:
-    from agentlock.adapters import claude_hook
+    from lockword.adapters import claude_hook
 
     return [claude_hook.CONFIG_GUARD]
 
@@ -93,25 +93,25 @@ def locked_paths(lockfile: Lockfile) -> set[str]:
 
 
 def running_as_root() -> bool:
-    if os.environ.get("AGENTLOCK_ALLOW_ROOT") == "1":
+    if os.environ.get("LOCKWORD_ALLOW_ROOT") == "1":
         return False
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 ROOT_MESSAGE = (
-    "agentlock: refusing to run as root. Root can clear seals and rewrite anything, so locks "
-    "mean nothing; run the agent as a normal user (or set AGENTLOCK_ALLOW_ROOT=1 in the "
+    "lockword: refusing to run as root. Root can clear seals and rewrite anything, so locks "
+    "mean nothing; run the agent as a normal user (or set LOCKWORD_ALLOW_ROOT=1 in the "
     "environment the agent was started from if this is a throwaway container)."
 )
 
 
 def enforcer_paths() -> list[Path]:
-    """Where agentlock's own code lives: the one place an edit could switch the checks off.
+    """Where lockword's own code lives: the one place an edit could switch the checks off.
 
-    Not guarded when it sits inside the repository being edited (developing agentlock itself
+    Not guarded when it sits inside the repository being edited (developing lockword itself
     with an editable install); that repo has its own locks if it wants them.
     """
-    return [Path(agentlock.__file__).resolve().parent, Path(sys.prefix).resolve()]
+    return [Path(lockword.__file__).resolve().parent, Path(sys.prefix).resolve()]
 
 
 # --- pre: edits -------------------------------------------------------------------------------
@@ -126,46 +126,44 @@ def check_edit(call: ToolCall) -> Decision:
     for guard in config_guards():
         if guard.matches(path):
             if call.simulate is None:
-                return Decision(block=f"agentlock: can't verify this edit to {path.name}.")
+                return Decision(block=f"lockword: can't verify this edit to {path.name}.")
             try:
                 after = call.simulate(current)
             except CannotSimulate as e:
-                return Decision(block=f"agentlock: can't simulate this edit to {path.name} ({e}).")
+                return Decision(block=f"lockword: can't simulate this edit to {path.name} ({e}).")
             problem = guard.problem(current, after)
             if problem:
-                return Decision(
-                    block=f"agentlock: this edit to {path.name} {problem}; not allowed."
-                )
+                return Decision(block=f"lockword: this edit to {path.name} {problem}; not allowed.")
             return ALLOW
 
     if paths.inside_git_dir(path):
-        return Decision(block="agentlock: files inside .git are managed by the human.")
+        return Decision(block="lockword: files inside .git are managed by the human.")
     root = gitutil.find_root(path.parent if path.parent.exists() else Path(call.cwd or "."))
-    project = root_for(call.cwd)  # developing agentlock itself: its source is fair game
+    project = root_for(call.cwd)  # developing lockword itself: its source is fair game
     for guarded in enforcer_paths():
         inside_this_repo = guarded == project or project in guarded.parents
         if (path == guarded or guarded in path.parents) and not inside_this_repo:
             return Decision(
-                block="agentlock: that file is part of agentlock itself; agents may not edit it."
+                block="lockword: that file is part of lockword itself; agents may not edit it."
             )
     if seal.is_sealed(path):
         return Decision(
-            block=f"agentlock: {path.name} is sealed (system-immutable). Only the human can "
-            "change it, with `agentlock unseal`."
+            block=f"lockword: {path.name} is sealed (system-immutable). Only the human can "
+            "change it, with `lockword unseal`."
         )
 
     rel = paths.relative_to(path, root)
     if rel is None:
         return ALLOW
     if paths.is_lockfile(rel):
-        return Decision(block=f"agentlock: {rel} is managed by the human; agents may not edit it.")
+        return Decision(block=f"lockword: {rel} is managed by the human; agents may not edit it.")
     if not gitutil.is_source(rel):
         return ALLOW
 
     try:
         lockfile = store.load_lockfile(root)
     except store.StoreError as e:
-        return Decision(block=f"agentlock: cannot read lock state, failing closed: {e}")
+        return Decision(block=f"lockword: cannot read lock state, failing closed: {e}")
 
     if call.simulate is None:
         return ALLOW  # can't check up front; post undoes any change to locked code
@@ -175,7 +173,7 @@ def check_edit(call: ToolCall) -> Decision:
         # The agent's own matching may be looser than ours (curly quotes, whitespace), so the
         # tool might still apply this. We can't verify the result up front: fail closed.
         return Decision(
-            block=f"agentlock: can't simulate this edit to {rel} ({e}), so it can't be verified "
+            block=f"lockword: can't simulate this edit to {rel} ({e}), so it can't be verified "
             "against the locks in this file. Re-read the file and retry with an exact "
             "old_string, or edit a smaller region."
         )
@@ -194,7 +192,7 @@ def _segments(command: str) -> list[str]:
 
 
 def _is_read_only(segment: str) -> bool:
-    """`cat .agentlock.json` or `git diff .agentlock.json` with no redirection."""
+    """`cat .lockword.json` or `git diff .lockword.json` with no redirection."""
     if re.search(r"[>]", segment):
         return False
     try:
@@ -241,8 +239,8 @@ def check_shell(call: ToolCall, lockfile: Lockfile) -> Decision:
     reason = blocked_shell_reason(call.command)
     if reason:
         return Decision(
-            block=f"agentlock: blocked — this command {reason}. Lock state and enforcement hooks "
-            "are human-only. Use `agentlock status` or `agentlock check` to inspect locks; if a "
+            block=f"lockword: blocked — this command {reason}. Lock state and enforcement hooks "
+            "are human-only. Use `lockword status` or `lockword check` to inspect locks; if a "
             "lock must change, ask the human to do it."
         )
     locked_files = locked_paths(lockfile)
@@ -252,7 +250,7 @@ def check_shell(call: ToolCall, lockfile: Lockfile) -> Decision:
     if not hits:
         return ALLOW
     return Decision(
-        context=f"agentlock: this shell command references {', '.join(hits)}, which contains "
+        context=f"lockword: this shell command references {', '.join(hits)}, which contains "
         "locked code. Any change to a locked symbol will be undone right after the command and "
         "reported back to you."
     )
@@ -271,7 +269,7 @@ def pre(call: ToolCall) -> Decision:
     try:
         lockfile = store.load_lockfile(root)
     except store.StoreError as e:
-        return Decision(block=f"agentlock: cannot read lock state, failing closed: {e}")
+        return Decision(block=f"lockword: cannot read lock state, failing closed: {e}")
 
     if call.kind == "edit":
         decision = check_edit(call)
@@ -340,7 +338,7 @@ def post(call: ToolCall) -> str | None:
         if from_git(root, rel, after):
             continue
         _write(root / rel, before)
-        notes.append(f"{rel} was changed in a way that weakens agentlock; restored.")
+        notes.append(f"{rel} was changed in a way that weakens lockword; restored.")
     if snap.hooks_path != current_hooks_path(root):
         set_hooks_path(root, snap.hooks_path)
         notes.append("git core.hooksPath was changed by this tool call; restored.")
@@ -366,7 +364,7 @@ def post(call: ToolCall) -> str | None:
     if not notes:
         return None
     return (
-        "agentlock undid changes made by this tool call:\n"
+        "lockword undid changes made by this tool call:\n"
         + "\n".join(notes)
         + "\nLocked symbols are read-only. Redo any legitimate edits without touching them; "
         "if a locked symbol must change, ask the human."
@@ -413,7 +411,7 @@ def verify_without_snapshot(root: Path) -> str | None:
     if not problems:
         return None
     return (
-        "agentlock: locked code no longer matches the lockfile after this tool call:\n"
+        "lockword: locked code no longer matches the lockfile after this tool call:\n"
         + "\n".join(problems)
         + "\nRestore it exactly (git checkout -- <file>). Locked symbols are read-only."
     )
@@ -426,8 +424,8 @@ def restore(before: str, after: str | None, rel: str, lockfile: Lockfile) -> tup
     parallel tool calls) survive. If a locked symbol is gone, moved, shadowed, or the file no
     longer parses, the whole file goes back to the snapshot.
     """
-    from agentlock.core import normalize, symbols
-    from agentlock.core.types import ParseError
+    from lockword.core import normalize, symbols
+    from lockword.core.types import ParseError
 
     whole = "restored the whole file from before the call"
     if after is None:
@@ -480,7 +478,7 @@ def session_context(root: Path) -> str | None:
         lockfile = store.load_lockfile(root)
     except store.StoreError as e:
         return (
-            f"agentlock: the lockfile is unreadable ({e}); every edit will be blocked until fixed."
+            f"lockword: the lockfile is unreadable ({e}); every edit will be blocked until fixed."
         )
     try:
         sealed = seal.sealed_files(root, gitutil.tracked_files(root))
@@ -488,7 +486,7 @@ def session_context(root: Path) -> str | None:
         sealed = seal.sealed_files(root, [])
     if not lockfile.locks and not sealed:
         return None
-    lines = ["agentlock is active in this repository."]
+    lines = ["lockword is active in this repository."]
     if lockfile.locks:
         ids = sorted(lockfile.locks)
         shown = ids[:200]
@@ -498,7 +496,7 @@ def session_context(root: Path) -> str | None:
         )
         lines += [f"  - {i}" for i in shown]
         if len(ids) > len(shown):
-            lines.append(f"  ... and {len(ids) - len(shown)} more (`agentlock status`)")
+            lines.append(f"  ... and {len(ids) - len(shown)} more (`lockword status`)")
     if sealed:
         lines.append("Sealed files (system-immutable, read-only for everyone without sudo):")
         lines += [f"  - {p}" for p in sealed]

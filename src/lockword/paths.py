@@ -1,7 +1,7 @@
 """Path canonicalization for the Claude hook.
 
-APFS and NTFS are case-insensitive: `billing.PY` and `.AGENTLOCK.JSON` name the same files as
-`billing.py` and `.agentlock.json`, but `Path.resolve()` keeps the spelling it was given
+APFS and NTFS are case-insensitive: `billing.PY` and `.LOCKWORD.JSON` name the same files as
+`billing.py` and `.lockword.json`, but `Path.resolve()` keeps the spelling it was given
 (ISSUES #1). `canonical()` resolves symlinks and then restores the on-disk spelling of every
 existing component, so all later comparisons can be exact.
 """
@@ -9,7 +9,7 @@ existing component, so all later comparisons can be exact.
 import os
 from pathlib import Path
 
-from agentlock.config import LOCKFILE_NAME, SETTINGS_NAMES
+from lockword.config import LOCKFILE_NAME, SETTINGS_NAMES
 
 
 def canonical(file_path: str, cwd: str | None) -> Path:

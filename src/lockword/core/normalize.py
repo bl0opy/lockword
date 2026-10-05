@@ -21,7 +21,7 @@ t-strings.
 A region's fingerprint also includes its anchor (where it sits inside its parent), so a region
 moved verbatim to another place counts as modified.
 
-If these rules change, every existing hash breaks: bump SCHEME_VERSION in agentlock/config.py.
+If these rules change, every existing hash breaks: bump SCHEME_VERSION in lockword/config.py.
 """
 
 import bisect
@@ -30,7 +30,7 @@ import io
 import re
 import tokenize
 
-from agentlock.core.types import Symbol
+from lockword.core.types import Symbol
 
 _DROPPED = {tokenize.NL, tokenize.ENDMARKER, tokenize.ENCODING, tokenize.INDENT, tokenize.DEDENT}
 _STRING_START = {
@@ -95,7 +95,7 @@ def compile_problem(source: str, path: str) -> str | None:
 
     tree-sitter finds structure; CPython is what runs. A file the two disagree on is a place
     where the checked text and the executed code could differ (ISSUES #17), so a locked file
-    must compile on the Python running agentlock, and must not declare a non-UTF-8 encoding
+    must compile on the Python running lockword, and must not declare a non-UTF-8 encoding
     (the file is read as UTF-8 either way).
     """
     for line in source.encode(errors="replace").split(b"\n", 2)[:2]:
@@ -109,7 +109,7 @@ def compile_problem(source: str, path: str) -> str | None:
     except (SyntaxError, ValueError) as e:
         return (
             f"{path} does not compile on Python {_python_version()}: {e}. "
-            "If the project targets a newer Python, run agentlock on that Python."
+            "If the project targets a newer Python, run lockword on that Python."
         )
     return None
 

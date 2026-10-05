@@ -3,10 +3,10 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from agentlock import store
-from agentlock.cli import app
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
-from agentlock.core.types import Lockfile
+from lockword import store
+from lockword.cli import app
+from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
+from lockword.core.types import Lockfile
 from tests.conftest import commit_all, git
 
 runner = CliRunner()
@@ -60,7 +60,7 @@ def edit(root, old: str, new: str) -> None:
 
 
 def test_version_and_help():
-    assert "agentlock" in cli("--version").output
+    assert "lockword" in cli("--version").output
     output = cli("--help").output
     assert "sync" in output and "scope" not in output
 
@@ -73,7 +73,7 @@ def test_init_locks_markers_and_installs_hooks(project):
         assert (project / ".git" / "hooks" / name).exists()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert command.endswith("-m agentlock.hook claude")
+    assert command.endswith("-m lockword.hook claude")
     assert settings["hooks"]["PostToolUse"][0]["matcher"] == "*"
     assert "SessionStart" in settings["hooks"]
     assert "github" not in result.output.lower()
@@ -202,7 +202,7 @@ def test_status(project):
     assert "unsynced  app.py::greet" in output
     assert "missing   app.py::Client.send" in output
     assert "ok        app.py::@db" in output
-    assert "agentlock sync" in output
+    assert "lockword sync" in output
 
 
 def test_status_no_locks(repo, fake_core):
@@ -274,4 +274,4 @@ def test_doctor(project):
 def test_init_adds_lockfile_deny_rule(project):
     cli("init")
     settings = json.loads((project / ".claude" / "settings.json").read_text())
-    assert "Edit(.agentlock.json)" in settings["permissions"]["deny"]
+    assert "Edit(.lockword.json)" in settings["permissions"]["deny"]

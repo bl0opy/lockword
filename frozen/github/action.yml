@@ -1,4 +1,4 @@
-name: agentlock
+name: lockword
 description: Fail the PR if it changes locked or out-of-scope Python symbols.
 branding:
   icon: lock
@@ -10,7 +10,7 @@ inputs:
     required: false
     default: ${{ github.base_ref }}
   python-version:
-    description: Python used to run agentlock.
+    description: Python used to run lockword.
     required: false
     default: "3.11"
 
@@ -20,7 +20,7 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: ${{ inputs.python-version }}
-    - name: Install agentlock
+    - name: Install lockword
       shell: bash
       run: pip install "${{ github.action_path }}"
     - name: Check locks
@@ -29,11 +29,11 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
       run: |
         if [ -z "$BASE_REF" ]; then
-          echo "agentlock: no base ref (run on pull_request or set base-ref)" >&2
+          echo "lockword: no base ref (run on pull_request or set base-ref)" >&2
           exit 1
         fi
         git fetch --no-tags origin "$BASE_REF" 2>/dev/null || true
         if git rev-parse --verify -q "origin/$BASE_REF" >/dev/null; then
           BASE_REF="origin/$BASE_REF"
         fi
-        agentlock check --base "$BASE_REF"
+        lockword check --base "$BASE_REF"

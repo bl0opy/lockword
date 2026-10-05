@@ -1,4 +1,4 @@
-"""Lightweight entry point for hooks: `python -m agentlock.hook <event>`.
+"""Lightweight entry point for hooks: `python -m lockword.hook <event>`.
 
 Runs on every Claude Code tool call, so it must start fast: no typer, and the tree-sitter core
 is imported only when a file actually needs checking.
@@ -25,33 +25,33 @@ def main(argv: list[str] | None = None) -> int:
             return 0  # Read, Grep, Glob, ...: nothing to check, don't even import the adapter
         import io
 
-        from agentlock.adapters import claude_hook
+        from lockword.adapters import claude_hook
 
         return claude_hook.run(io.StringIO(payload))
     if event == "session-start":
-        from agentlock.adapters import claude_hook
+        from lockword.adapters import claude_hook
 
         return claude_hook.session_start()
     if event in ("pre-commit", "pre-merge-commit"):
-        from agentlock.adapters import githooks
+        from lockword.adapters import githooks
 
         return githooks.pre_commit()
     if event == "pre-push":
-        from agentlock.adapters import githooks
+        from lockword.adapters import githooks
 
         return githooks.pre_push(args, sys.stdin)
     if event == "post-checkout":
-        from agentlock.adapters import githooks
+        from lockword.adapters import githooks
 
         return githooks.post_checkout(args)
-    sys.stderr.write(f"agentlock.hook: unknown event {event!r}\n{__doc__}")
+    sys.stderr.write(f"lockword.hook: unknown event {event!r}\n{__doc__}")
     return 2
 
 
 def _read_only(payload: str) -> bool:
     import json
 
-    from agentlock.config import READ_ONLY_TOOLS
+    from lockword.config import READ_ONLY_TOOLS
 
     try:
         return json.loads(payload).get("tool_name") in READ_ONLY_TOOLS

@@ -6,9 +6,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from agentlock import ops, store
-from agentlock.adapters import claude_hook
-from agentlock.core.types import Lockfile
+from lockword import ops, store
+from lockword.adapters import claude_hook
+from lockword.core.types import Lockfile
 
 SAMPLE = """\
 # @lock
@@ -73,16 +73,16 @@ def _shell(root: Path, command: str) -> str:
 
 
 def run_demo(keep: bool = False) -> int:
-    root = Path(tempfile.mkdtemp(prefix="agentlock-demo-"))
-    cache = Path(tempfile.mkdtemp(prefix="agentlock-demo-cache-"))
-    os.environ["AGENTLOCK_CACHE_DIR"] = str(cache)
+    root = Path(tempfile.mkdtemp(prefix="lockword-demo-"))
+    cache = Path(tempfile.mkdtemp(prefix="lockword-demo-cache-"))
+    os.environ["LOCKWORD_CACHE_DIR"] = str(cache)
     try:
         _git(root, "init", "-q")
         (root / "app.py").write_text(SAMPLE)
         try:
             locks = ops.scan_locked(root)
         except NotImplementedError:
-            print("demo needs the agentlock core (src/agentlock/core) to be implemented first")
+            print("demo needs the lockword core (src/lockword/core) to be implemented first")
             return 1
         store.save_lockfile(root, Lockfile(store.empty_lockfile().scheme_version, locks))
         print(f"demo repo: {root}")

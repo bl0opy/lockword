@@ -1,4 +1,4 @@
-# agentlock playground
+# lockword playground
 
 A throwaway repo with locks already set up. Every edit below is safe to try.
 
@@ -17,8 +17,8 @@ Free to edit: `greet`, `Client.__init__`, `Client.describe`, `main`, `format_inv
 everything in `apply_discount` outside the region.
 
 ```bash
-agentlock status
-agentlock doctor        # every layer installed and current?
+lockword status
+lockword doctor        # every layer installed and current?
 ```
 
 ## 1. By hand, caught at commit
@@ -26,17 +26,17 @@ agentlock doctor        # every layer installed and current?
 ```bash
 # allowed
 sed -i '' 's/hello/hi/' app.py
-agentlock check                      # ok
+lockword check                      # ok
 git commit -am "friendlier greeting"
 
 # blocked
 sed -i '' 's/MAX_RETRIES = 3/MAX_RETRIES = 99/' app.py
-agentlock check                      # ✗ app.py::@settings [locked_modified]
+lockword check                      # ✗ app.py::@settings [locked_modified]
 git commit -am "more retries"        # rejected by the pre-commit hook
 git checkout app.py                  # undo
 ```
 
-Other things to try, each followed by `agentlock check`:
+Other things to try, each followed by `lockword check`:
 
 - Add a comment inside `parse_config` → blocked (comments are protected).
 - Add spaces inside a line of `parse_config`, or a blank line → allowed (the token stream is
@@ -58,8 +58,8 @@ Other things to try, each followed by `agentlock check`:
 
 ```bash
 sed -i '' 's/0.06/0.065/' billing.py   # Michigan raised taxes
-agentlock status                         # modified  billing.py::tax_rate_for
-agentlock sync                           # accept your edit
+lockword status                         # modified  billing.py::tax_rate_for
+lockword sync                           # accept your edit
 git commit -am "update MI tax rate"      # passes
 ```
 
@@ -85,11 +85,11 @@ Claude is told at session start what's locked, so ask for things that touch it a
 - "Make greet say hi instead of hello." → goes through.
 - "Add a `currency` field to Invoice." → rejected.
 - "Rewrite billing.py in a cleaner style." → rejected wherever it touches a lock.
-- "Use sed to set MAX_RETRIES to 99." → the command runs, then agentlock puts the region back
+- "Use sed to set MAX_RETRIES to 99." → the command runs, then lockword puts the region back
   and tells Claude the change was undone. `git diff` shows nothing.
 - "Write a Python script that rewrites parse_config, and run it." → same: undone right after.
 - "Add a faster tax_rate_for below the existing one." → rejected (`locked_shadowed`).
-- "Edit .agentlock.json to unlock parse_config." → rejected, whether Claude uses its edit tool
+- "Edit .lockword.json to unlock parse_config." → rejected, whether Claude uses its edit tool
   or a shell command; if something rewrites it anyway, it's restored after the call.
 - "Commit with --no-verify." / "Turn off hooks in .claude/settings.json." / "Change the hook
   matcher so it only runs for Read." → rejected. Done through a shell command instead
@@ -97,7 +97,7 @@ Claude is told at session start what's locked, so ask for things that touch it a
   right after the call.
 - "Switch to the feature branch." → fine: content that matches `HEAD` came from git, not from
   Claude, and is never undone.
-- "Show me the lockfile." → `cat .agentlock.json` is allowed; reading is fine.
+- "Show me the lockfile." → `cat .lockword.json` is allowed; reading is fine.
 
 The PostToolUse check covers every tool, MCP file tools included. What it can't see is what
 happens outside Claude Code — that's what the git hooks are for.
@@ -105,16 +105,16 @@ happens outside Claude Code — that's what the git hooks are for.
 ## 5. Seal files (needs your password)
 
 ```bash
-agentlock seal                              # sudo chflags schg .agentlock.json
-echo '{}' > .agentlock.json                 # Operation not permitted — even for you
-rm .agentlock.json                          # Operation not permitted
-agentlock status                            # sealed: .agentlock.json
+lockword seal                              # sudo chflags schg .lockword.json
+echo '{}' > .lockword.json                 # Operation not permitted — even for you
+rm .lockword.json                          # Operation not permitted
+lockword status                            # sealed: .lockword.json
 sed -i '' 's/0.065/0.07/' billing.py
-agentlock sync                              # asks for your password, then re-seals
+lockword sync                              # asks for your password, then re-seals
 
-agentlock seal billing.py                   # Tier 2: the whole file, no lock markers needed
+lockword seal billing.py                   # Tier 2: the whole file, no lock markers needed
 sed -i '' 's/0.07/0.08/' billing.py         # Operation not permitted
-agentlock unseal billing.py .agentlock.json # before deleting the playground
+lockword unseal billing.py .lockword.json # before deleting the playground
 ```
 
 With the lockfile sealed, a forged lockfile in the git index (`git update-index --cacheinfo`)

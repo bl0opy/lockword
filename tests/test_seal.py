@@ -4,10 +4,10 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
-from agentlock import seal, store
-from agentlock.cli import app
-from agentlock.config import LOCKFILE_NAME, SCHEME_VERSION
-from agentlock.core.types import Lockfile
+from lockword import seal, store
+from lockword.cli import app
+from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
+from lockword.core.types import Lockfile
 
 runner = CliRunner()
 
@@ -60,7 +60,7 @@ def test_seal_and_unseal(project, chflags):
     assert "sealed" in cli("seal").output
     assert chflags.calls == ["schg"]
     assert "already sealed" in cli("seal").output
-    assert "sealed: .agentlock.json" in cli("status").output
+    assert "sealed: .lockword.json" in cli("status").output
 
     assert "unsealed" in cli("unseal").output
     assert chflags.calls == ["schg", "noschg"]

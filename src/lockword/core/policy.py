@@ -1,4 +1,4 @@
-"""STEP 3/3 — allow or block a change. The only core function the rest of agentlock calls.
+"""STEP 3/3 — allow or block a change. The only core function the rest of lockword calls.
 
 Inputs:
     before    file before the edit (None = new file)
@@ -18,13 +18,13 @@ Rules:
        later in the class, or a region's variables reassigned outside the region)
 
 What counts as locked for this file:
-    1. every lockfile entry for this path (written by `agentlock sync`), and
+    1. every lockfile entry for this path (written by `lockword sync`), and
     2. every symbol already marked in `before` but not in the lockfile yet — someone added
        `# @lock` and hasn't synced. Its saved hash is its hash in `before`.
 """
 
-from agentlock.core import normalize, shadow, symbols
-from agentlock.core.types import Lockfile, ParseError, Verdict, Violation
+from lockword.core import normalize, shadow, symbols
+from lockword.core.types import Lockfile, ParseError, Verdict, Violation
 
 
 def check(before: str | None, after: str, path: str, lockfile: Lockfile) -> Verdict:
@@ -35,12 +35,12 @@ def check(before: str | None, after: str, path: str, lockfile: Lockfile) -> Verd
 
     problem = normalize.compile_problem(after, path)
     if problem:
-        message = f"{problem}. Fix the syntax; agentlock can't verify code Python won't run."
+        message = f"{problem}. Fix the syntax; lockword can't verify code Python won't run."
         return Verdict(ok=False, violations=[Violation(path, "parse_error", message)])
     try:
         after_symbols = symbols.extract_symbols(after, path)
     except ParseError as e:
-        message = f"{e}. Fix the syntax or region markers; agentlock can't verify broken code."
+        message = f"{e}. Fix the syntax or region markers; lockword can't verify broken code."
         return Verdict(ok=False, violations=[Violation(path, "parse_error", message)])
 
     violations = []

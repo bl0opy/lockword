@@ -11,19 +11,19 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
-from agentlock import guard, paths, seal  # noqa: F401  (seal: tests patch it through here)
-from agentlock.config import (
+from lockword import guard, paths, seal  # noqa: F401  (seal: tests patch it through here)
+from lockword.config import (
     CLAUDE_HOOK_ARGS,
     EDIT_TOOLS,
     HOOK_MATCHER,
-    LEGACY_HOOK_COMMAND,
+    LEGACY_HOOK_COMMANDS,
     LOCKFILE_DENY_RULE,
     READ_ONLY_TOOLS,
     SESSION_START_ARGS,
     SETTINGS_NAMES,
     hook_command,
 )
-from agentlock.guard import enforcer_paths, running_as_root  # noqa: F401  (used by cli, tests)
+from lockword.guard import enforcer_paths, running_as_root  # noqa: F401  (used by cli, tests)
 
 ALLOW, BLOCK = 0, 2
 
@@ -95,8 +95,8 @@ def to_call(payload: dict) -> guard.ToolCall:
 # --- Claude settings ------------------------------------------------------------------------
 
 
-def has_agentlock_hooks(settings: dict) -> bool:
-    """True if these settings still run agentlock on every tool call and at session start."""
+def has_lockword_hooks(settings: dict) -> bool:
+    """True if these settings still run lockword on every tool call and at session start."""
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
     if not isinstance(hooks, dict):
         return False
@@ -128,7 +128,7 @@ def deny_rules(settings: dict) -> list[str]:
 
 
 def _is_ours(command: str, args: str) -> bool:
-    return command.strip().endswith(f"-m agentlock.hook {args}")
+    return command.strip().endswith(f"-m lockword.hook {args}")
 
 
 def settings_problem(current: str | None, after: str) -> str | None:
@@ -145,11 +145,11 @@ def settings_problem(current: str | None, after: str) -> str | None:
         before = json.loads(current) if current else {}
     except json.JSONDecodeError:
         before = {}
-    had_ours = has_agentlock_hooks(before) or (
-        current is not None and LEGACY_HOOK_COMMAND in current
+    had_ours = has_lockword_hooks(before) or (
+        current is not None and any(c in current for c in LEGACY_HOOK_COMMANDS)
     )
-    if had_ours and not has_agentlock_hooks(settings):
-        return "removes or weakens the agentlock hook"
+    if had_ours and not has_lockword_hooks(settings):
+        return "removes or weakens the lockword hook"
     if LOCKFILE_DENY_RULE in deny_rules(before) and LOCKFILE_DENY_RULE not in deny_rules(settings):
         return f"removes the {LOCKFILE_DENY_RULE} permission rule"
     return None
@@ -174,7 +174,7 @@ def run(
         event = payload.get("hook_event_name", "PreToolUse")
         call = to_call(payload)
     except (json.JSONDecodeError, AttributeError) as e:
-        return _block(stderr, f"agentlock: could not parse hook input, failing closed: {e}")
+        return _block(stderr, f"lockword: could not parse hook input, failing closed: {e}")
 
     try:
         if event == "PostToolUse":
@@ -192,7 +192,7 @@ def run(
             return ALLOW
         decision = guard.pre(call)
     except Exception as e:
-        return _block(stderr, f"agentlock: internal error, failing closed: {e!r}")
+        return _block(stderr, f"lockword: internal error, failing closed: {e!r}")
 
     if decision.block:
         return _block(stderr, decision.block)
@@ -246,8 +246,8 @@ def install_settings(root: Path) -> str:
         kept = []
         for entry in entries:
             ours = any(
-                LEGACY_HOOK_COMMAND in h.get("command", "")
-                or "-m agentlock.hook" in h.get("command", "")
+                any(c in h.get("command", "") for c in LEGACY_HOOK_COMMANDS)
+                or "-m lockword.hook" in h.get("command", "")
                 for h in entry.get("hooks", [])
             )
             if not ours:

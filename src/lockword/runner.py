@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from agentlock.core.types import Lockfile, Verdict, Violation
+from lockword.core.types import Lockfile, Verdict, Violation
 
 
 @dataclass(frozen=True)
@@ -12,13 +12,13 @@ class FileChange:
 
 def safe_check(change: FileChange, lockfile: Lockfile) -> Verdict:
     """Call the core, failing closed: any exception becomes a parse_error violation."""
-    from agentlock.core import policy  # lazy: tree-sitter loads only when a check is needed
+    from lockword.core import policy  # lazy: tree-sitter loads only when a check is needed
 
     try:
         verdict = policy.check(change.before, change.after, change.path, lockfile)
     except Exception as e:
         detail = "core not implemented" if isinstance(e, NotImplementedError) else repr(e)
-        message = f"agentlock could not verify {change.path}: {detail}"
+        message = f"lockword could not verify {change.path}: {detail}"
         return Verdict(ok=False, violations=[Violation(change.path, "parse_error", message)])
     if not isinstance(verdict, Verdict):
         message = f"core returned {type(verdict).__name__}, expected Verdict"
@@ -36,7 +36,7 @@ def check_all(changes: list[FileChange], lockfile: Lockfile) -> Verdict:
 
 def format_report(verdict: Verdict, checked: int) -> str:
     if verdict.ok:
-        return f"agentlock: {checked} file(s) ok"
+        return f"lockword: {checked} file(s) ok"
     lines = [f"✗ {v.symbol} [{v.reason}] {v.message}" for v in verdict.violations]
-    lines.append(f"agentlock: {len(verdict.violations)} violation(s)")
+    lines.append(f"lockword: {len(verdict.violations)} violation(s)")
     return "\n".join(lines)

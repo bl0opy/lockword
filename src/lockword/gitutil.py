@@ -2,7 +2,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentlock.config import SKIP_DIRS, SOURCE_SUFFIX
+from lockword.config import SKIP_DIRS, SOURCE_SUFFIX
 
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's well-known empty tree
 ZERO_SHA = "0" * 40

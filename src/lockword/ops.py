@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from agentlock import gitutil
-from agentlock.core import normalize, symbols
-from agentlock.core.types import SymbolId
+from lockword import gitutil
+from lockword.core import normalize, symbols
+from lockword.core.types import SymbolId
 
 
 def scan_locked(root: Path) -> dict[SymbolId, str]:

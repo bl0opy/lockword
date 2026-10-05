@@ -20,7 +20,7 @@ Nested functions, lambdas and comprehensions are separate scopes and are ignored
 import ast
 from collections.abc import Iterator
 
-from agentlock.core.types import Symbol
+from lockword.core.types import Symbol
 
 Binding = tuple[str, int, str]  # (name, line, what)
 
