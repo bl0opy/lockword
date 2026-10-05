@@ -76,7 +76,27 @@ def test_init_locks_markers_and_installs_hooks(project):
     assert command.endswith("-m lockword.hook claude")
     assert settings["hooks"]["PostToolUse"][0]["matcher"] == "*"
     assert "SessionStart" in settings["hooks"]
-    assert "github" not in result.output.lower()
+    assert not (project / ".github").exists()
+    assert "lockword init --ci" in result.output
+
+
+def test_init_ci_writes_pull_request_check(project):
+    result = cli("init", "--ci")
+    assert result.exit_code == 0, result.output
+    workflow = (project / ".github" / "workflows" / "lockword.yml").read_text()
+    assert "pull_request_target" in workflow  # the base branch's copy runs, not the PR's
+    assert "persist-credentials: false" in workflow
+    assert 'lockword check --base "origin/$BASE_REF"' in workflow
+    assert "${{ github.event.pull_request.head.sha }}" in workflow
+    assert "already present" in cli("init", "--ci").output
+
+
+def test_init_ci_leaves_foreign_workflow_alone(project):
+    path = project / ".github" / "workflows" / "lockword.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text("name: mine\n")
+    assert "not modified" in cli("init", "--ci").output
+    assert path.read_text() == "name: mine\n"
 
 
 def test_init_no_claude(project):

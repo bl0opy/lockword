@@ -1,5 +1,5 @@
 name: lockword
-description: Fail the PR if it changes locked or out-of-scope Python symbols.
+description: Fail the pull request if it changes locked code.
 branding:
   icon: lock
   color: gray-dark

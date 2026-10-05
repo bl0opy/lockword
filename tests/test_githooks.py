@@ -209,3 +209,13 @@ def test_post_checkout_warns_about_stale_sealed_file(app_repo, monkeypatch):
     err = io.StringIO()
     githooks.post_checkout(["a", "b", "1"], err)
     assert err.getvalue() == ""
+
+
+def test_install_replaces_hooks_from_before_the_rename(repo):
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text(
+        "#!/bin/sh\n# installed by agentlock\n/old/python -m agentlock.hook pre-commit\n"
+    )
+    githooks.install(repo)
+    assert "-m lockword.hook pre-commit" in hook.read_text()
+    assert "-m agentlock.hook" not in hook.read_text()

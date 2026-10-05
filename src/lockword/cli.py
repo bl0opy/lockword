@@ -4,7 +4,7 @@ from typing import Annotated
 import typer
 
 from lockword import gitutil, hook, ops, seal, store
-from lockword.adapters import branch, claude_hook, githooks, precommit
+from lockword.adapters import branch, ci, claude_hook, githooks, precommit
 from lockword.config import LOCKFILE_NAME, SCHEME_VERSION
 from lockword.core.types import Lockfile, Verdict
 from lockword.runner import FileChange, check_all, format_report
@@ -105,8 +105,12 @@ def init(
     claude: Annotated[
         bool, typer.Option("--claude/--no-claude", help="Install the Claude Code hooks.")
     ] = True,
+    ci_check: Annotated[
+        bool,
+        typer.Option("--ci/--no-ci", help="Write a GitHub Actions workflow that checks every PR."),
+    ] = False,
 ) -> None:
-    """Lock every `# @lock` symbol and install the git and Claude Code hooks."""
+    """Lock every `# @lock` symbol and install the git and agent hooks."""
     repo = root()
     try:
         write_locks(repo, ops.scan_locked(repo))
@@ -123,8 +127,12 @@ def init(
 
     if claude:
         typer.echo(claude_hook.install_settings(repo))
+    if ci_check:
+        typer.echo(ci.install_workflow(repo))
 
     typer.echo("\nnext: mark code with `# @lock`, then run `lockword sync`")
+    if not ci_check and not (repo / ci.WORKFLOW_PATH).exists():
+        typer.echo("      run `lockword init --ci` to check every pull request on GitHub")
     if seal.supported() and not seal.lockfile_sealed(repo):
         typer.echo(f"      run `lockword seal` to make {LOCKFILE_NAME} immutable (asks for sudo)")
 

@@ -37,6 +37,7 @@ def install(root: Path) -> list[str]:
             hook.exists()
             and MARKER_LINE not in hook.read_text()
             and "lockword" not in hook.read_text()
+            and "agentlock" not in hook.read_text()  # installed before the rename
         ):
             messages.append(
                 f"{name} hook exists at {hook}; not modified. Add this line to it: "
