@@ -1,4 +1,4 @@
-"""Path canonicalization for the Claude hook.
+"""Path canonicalization for the agent hooks.
 
 APFS and NTFS are case-insensitive: `billing.PY` and `.LOCKWORD.JSON` name the same files as
 `billing.py` and `.lockword.json`, but `Path.resolve()` keeps the spelling it was given

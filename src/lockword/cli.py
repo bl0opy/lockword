@@ -300,9 +300,7 @@ def status() -> None:
     if locked != current:
         typer.echo("run `lockword sync` if these changes are yours")
     if any(s not in locked for s in current):
-        typer.echo(
-            "unsynced markers are enforced by the Claude Code hook only; sync and commit them"
-        )
+        typer.echo("unsynced markers are enforced by the agent hooks only; sync and commit them")
     if sealed:
         typer.echo("sealed: " + ", ".join(sealed))
     elif seal.supported():
