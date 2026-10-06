@@ -1,3 +1,4 @@
+import re
 import shlex
 import sys
 
@@ -86,11 +87,56 @@ GIT_HOOKS = ("pre-commit", "pre-merge-commit", "pre-push", "post-checkout")
 SNAPSHOT_MAX_AGE_SECONDS = 6 * 3600
 
 
+def frozen() -> bool:
+    """True inside the compiled app: Nuitka sets `__compiled__` in every compiled module."""
+    return "__compiled__" in globals()
+
+
+def program() -> str:
+    """What hooks should run. In the compiled app, the app itself as it was invoked (a symlink on
+    PATH stays a symlink, so hooks survive upgrades); `sys.executable` there names a Python that
+    doesn't exist. Otherwise, the Python lockword is installed in."""
+    if not frozen():
+        return sys.executable
+    import os
+    import shutil
+
+    invoked = sys.argv[0]
+    if os.sep not in invoked:
+        invoked = shutil.which(invoked) or invoked
+    return os.path.abspath(invoked)
+
+
 def lockword_command(args: str) -> str:
-    """Pin hooks to the interpreter lockword is installed in, so they work regardless of PATH."""
-    return f"{shlex.quote(sys.executable)} -m lockword {args}"
+    """Pin hooks to the lockword being run now, so they work regardless of PATH."""
+    if frozen():
+        return f"{shlex.quote(program())} {args}"
+    return f"{shlex.quote(program())} -m lockword {args}"
 
 
 def hook_command(args: str) -> str:
-    """Lightweight entry point (no typer import) for hooks that run on every tool call."""
-    return f"{shlex.quote(sys.executable)} -m lockword.hook {args}"
+    """Lightweight entry point (no CLI framework import) for hooks that run on every tool call."""
+    if frozen():
+        return f"{shlex.quote(program())} hook {args}"
+    return f"{shlex.quote(program())} -m lockword.hook {args}"
+
+
+def is_hook_command(command: str, args: str | None = None) -> bool:
+    """Exactly our hook, from either install: `<python> -m lockword.hook <args>` or
+    `<path>/lockword hook <args>`, and nothing else on the line, so `true; echo lockword hook
+    claude` doesn't pass for it. Without `args`, any of our hook events counts.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return False
+    program = tokens[0].rsplit("/", 1)[-1] if tokens else ""
+    if len(tokens) == 4 and tokens[1:3] == ["-m", "lockword.hook"]:
+        if not re.fullmatch(r"python[0-9.]*", program):
+            return False
+        event = tokens[3]
+    elif len(tokens) == 3 and tokens[1] == "hook" and program == "lockword":
+        event = tokens[2]
+    else:
+        return False
+    return event == args if args is not None else bool(re.fullmatch(r"[a-z-]+", event))

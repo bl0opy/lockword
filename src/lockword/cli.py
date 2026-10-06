@@ -313,7 +313,6 @@ def doctor() -> None:
     import json
     import os
     import shutil
-    import sys
 
     from lockword.config import GIT_HOOKS, LOCKFILE_DENY_RULE, hook_command
 
@@ -392,8 +391,10 @@ def doctor() -> None:
         else:
             ok("Codex hooks: PreToolUse, PostToolUse, SessionStart (approve them with /hooks)")
 
-    if not Path(sys.executable).exists():
-        bad("the pinned Python is gone", "lockword init")
+    from lockword.config import program
+
+    if not Path(program()).exists():
+        bad(f"{program()} (what the hooks run) is gone", "lockword init")
     if claude_hook.running_as_root():
         bad("running as root: root clears seals", "run agents as a normal user")
     if seal.supported():

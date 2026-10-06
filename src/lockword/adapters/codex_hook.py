@@ -27,7 +27,13 @@ from pathlib import Path
 from typing import TextIO
 
 from lockword import guard
-from lockword.config import CODEX_HOOK_ARGS, HOOK_MATCHER, LEGACY_HOOK_COMMANDS, hook_command
+from lockword.config import (
+    CODEX_HOOK_ARGS,
+    HOOK_MATCHER,
+    LEGACY_HOOK_COMMANDS,
+    hook_command,
+    is_hook_command,
+)
 
 ALLOW, BLOCK = 0, 2
 HOOKS_FILE = ".codex/hooks.json"
@@ -200,7 +206,7 @@ def has_lockword_hooks(settings: dict) -> bool:
                 continue
             for hook in entry.get("hooks") or []:
                 command = hook.get("command", "") if isinstance(hook, dict) else ""
-                if command.strip().endswith(f"-m lockword.hook {CODEX_HOOK_ARGS}"):
+                if is_hook_command(command, CODEX_HOOK_ARGS):
                     return True
         return False
 
@@ -314,7 +320,7 @@ def install_settings(root: Path) -> str:
             entry
             for entry in entries
             if not any(
-                "-m lockword.hook" in h.get("command", "")
+                is_hook_command(h.get("command", ""))
                 or any(c in h.get("command", "") for c in LEGACY_HOOK_COMMANDS)
                 for h in entry.get("hooks", [])
             )

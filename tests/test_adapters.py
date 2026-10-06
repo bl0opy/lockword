@@ -487,3 +487,44 @@ def test_log_with_nothing_recorded(app_repo):
     from lockword.cli import app
 
     assert "no blocked or undone" in CliRunner().invoke(app, ["log"]).output
+
+
+# --- hook commands: python install vs compiled app -----------------------
+
+
+@pytest.mark.parametrize(
+    "command, args, ours",
+    [
+        ("/venv/bin/python -m lockword.hook claude", "claude", True),
+        ("'/my venv/bin/python3.11' -m lockword.hook claude", "claude", True),
+        ("/Users/a/.local/bin/lockword hook claude", "claude", True),
+        ("/Users/a/.local/bin/lockword hook codex", "codex", True),
+        ("/Users/a/.local/bin/lockword hook codex", "claude", False),
+        ("true; echo lockword hook claude", "claude", False),
+        ("echo -m lockword.hook claude", "claude", False),
+        ("/venv/bin/python -m lockword.hook claude && true", "claude", False),
+        ("/bin/notlockword hook claude", "claude", False),
+        ("/Users/a/.local/bin/lockword hook pre-commit", None, True),
+        ("echo hi", None, False),
+    ],
+)
+def test_is_hook_command(command, args, ours):
+    from lockword.config import is_hook_command
+
+    assert is_hook_command(command, args) is ours
+
+
+def test_compiled_app_installs_and_recognises_its_own_hooks(tmp_path, monkeypatch):
+    from lockword import config
+
+    monkeypatch.setattr(config, "frozen", lambda: True)
+    monkeypatch.setattr(config.sys, "executable", "/opt/lockword.dist/python")  # doesn't exist
+    monkeypatch.setattr(config.sys, "argv", ["/Users/a/.local/bin/lockword", "init"])
+    claude_hook.install_settings(tmp_path)
+    settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
+    command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert command == "/Users/a/.local/bin/lockword hook claude"
+    assert claude_hook.has_lockword_hooks(settings)
+    assert githooks.hook_script("pre-commit").splitlines()[-1] == (
+        '/Users/a/.local/bin/lockword hook pre-commit "$@"'
+    )

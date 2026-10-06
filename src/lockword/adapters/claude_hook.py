@@ -22,6 +22,7 @@ from lockword.config import (
     SESSION_START_ARGS,
     SETTINGS_NAMES,
     hook_command,
+    is_hook_command,
 )
 from lockword.guard import enforcer_paths, running_as_root  # noqa: F401  (used by cli, tests)
 
@@ -128,7 +129,7 @@ def deny_rules(settings: dict) -> list[str]:
 
 
 def _is_ours(command: str, args: str) -> bool:
-    return command.strip().endswith(f"-m lockword.hook {args}")
+    return is_hook_command(command, args)
 
 
 def settings_problem(current: str | None, after: str) -> str | None:
@@ -247,7 +248,7 @@ def install_settings(root: Path) -> str:
         for entry in entries:
             ours = any(
                 any(c in h.get("command", "") for c in LEGACY_HOOK_COMMANDS)
-                or "-m lockword.hook" in h.get("command", "")
+                or is_hook_command(h.get("command", ""))
                 for h in entry.get("hooks", [])
             )
             if not ours:
