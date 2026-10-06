@@ -6,7 +6,7 @@ FSL-1.1-ALv2
 
 ## Notice
 
-Copyright 2026 Ayan C
+Copyright 2026 Ayan Chandrasekaran
 
 ## Terms and Conditions
 

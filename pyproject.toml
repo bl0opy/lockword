@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "FSL-1.1-ALv2"
 license-files = ["LICENSE.md"]
-authors = [{ name = "Ayan C" }]
+authors = [{ name = "Ayan Chandrasekaran" }]
 keywords = ["ai", "agents", "claude-code", "codex", "code-protection", "git-hooks", "lock"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
