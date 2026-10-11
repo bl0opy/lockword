@@ -1,0 +1,16 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::prices",
+      "reason": "locked_removed"
+    },
+    {
+      "symbol": "mod.py::test_total",
+      "reason": "locked_removed"
+    },
+    {
+      "symbol": "mod.py::TestCharge.test_tax",
+      "reason": "locked_removed"
+    }
+  ]
+}

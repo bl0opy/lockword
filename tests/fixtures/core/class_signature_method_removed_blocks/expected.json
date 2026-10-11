@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::Billing.currency#signature",
+      "reason": "locked_removed"
+    }
+  ]
+}

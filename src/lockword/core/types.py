@@ -24,6 +24,9 @@ class Symbol:
     kind: Literal["function", "class", "method", "region"]
     span: Span
     anchor: str = ""  # regions only: position inside the parent, e.g. "0/if_statement/1"
+    # "full": the whole definition · "signature": name, parameters, annotations, decorators (or a
+    # class header) · "test": a test or fixture locked by a file's `# @lock tests`
+    mode: Literal["full", "signature", "test"] = "full"
 
 
 @dataclass(frozen=True)

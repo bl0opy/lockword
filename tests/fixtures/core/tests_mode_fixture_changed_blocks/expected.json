@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::prices",
+      "reason": "locked_modified"
+    }
+  ]
+}

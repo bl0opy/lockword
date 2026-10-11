@@ -20,6 +20,7 @@ Nested functions, lambdas and comprehensions are separate scopes and are ignored
 import ast
 from collections.abc import Iterator
 
+from lockword.config import SIGNATURE_SUFFIX
 from lockword.core.types import Symbol
 
 Binding = tuple[str, int, str]  # (name, line, what)
@@ -30,7 +31,7 @@ def find_shadows(source: str, symbols: dict[str, Symbol]) -> dict[str, list[Bind
     tree = ast.parse(source)
     result: dict[str, list[Binding]] = {}
     for symbol_id, symbol in symbols.items():
-        qualified = symbol_id.split("::", 1)[1]
+        qualified = symbol_id.split("::", 1)[1].removesuffix(SIGNATURE_SUFFIX)
         if symbol.kind == "region":
             parent_name, _ = qualified.split("@", 1)
             scope = resolve_scope(tree, parent_name)

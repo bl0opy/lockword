@@ -59,7 +59,7 @@ from collections import deque
 import tree_sitter_python as tspython
 from tree_sitter import Language, Node, Parser
 
-from lockword.config import MARKER, REGION_END, REGION_START
+from lockword.config import MARKER, REGION_END, REGION_START, SIGNATURE_SUFFIX, TESTS_DIRECTIVE
 from lockword.core.normalize import unify_newlines
 from lockword.core.types import ParseError, Span, Symbol, SymbolId
 
@@ -73,8 +73,8 @@ def extract_symbols(source: str, path: str) -> dict[SymbolId, Symbol]:
     if root.has_error:
         raise ParseError(f"{path} does not parse")
     comments = find_comments(root)
-    marker_rows = {c.start_point.row for c in comments if comment_text(c) == MARKER}
-    symbols = find_definitions(root, path, marker_rows)
+    markers, lock_tests = find_markers(comments, path)
+    symbols = find_definitions(root, path, markers, lock_tests)
     symbols.update(find_regions(root, comments, path))
     return symbols
 
@@ -96,13 +96,41 @@ def comment_text(node: Node) -> str:
     return node.text.decode().strip()
 
 
-def find_definitions(root: Node, path: str, marker_rows: set[int]) -> dict[SymbolId, Symbol]:
-    """Every def/class whose first line (decorators included) sits right below a `# @lock`."""
+def find_markers(comments: list[Node], path: str) -> tuple[dict[int, str], bool]:
+    """Row of every `# @lock` / `# @lock signature` -> its mode, and whether the file has a
+    top-level `# @lock tests`. An unknown mode is an error, not a silently unlocked function."""
+    markers: dict[int, str] = {}
+    lock_tests = False
+    for comment in comments:
+        text = comment_text(comment)
+        line = comment.start_point.row + 1
+        if text == MARKER:
+            markers[comment.start_point.row] = "full"
+        elif text == TESTS_DIRECTIVE:
+            if comment.parent is None or comment.parent.type != "module":
+                raise ParseError(f"{path}:{line}: {TESTS_DIRECTIVE} must be at the top level")
+            lock_tests = True
+        elif text.startswith(MARKER + " "):
+            mode = text.removeprefix(MARKER).strip()
+            if mode != "signature":
+                raise ParseError(
+                    f"{path}:{line}: unknown lock mode {mode!r}; use `{MARKER}`, "
+                    f"`{MARKER} signature` or `{TESTS_DIRECTIVE}`"
+                )
+            markers[comment.start_point.row] = "signature"
+    return markers, lock_tests
+
+
+def find_definitions(
+    root: Node, path: str, markers: dict[int, str], lock_tests: bool = False
+) -> dict[SymbolId, Symbol]:
+    """Every def/class whose first line (decorators included) sits right below a lock marker,
+    plus, with `# @lock tests`, every test and fixture in the file."""
     result = {}
-    stack = deque([(root, "")])
+    stack = deque([(root, "", None)])  # (block, qualified prefix, enclosing class or None)
 
     while stack:
-        node, prefix = stack.pop()
+        node, prefix, owner = stack.pop()
 
         for child in node.named_children:
             outer = child
@@ -112,25 +140,84 @@ def find_definitions(root: Node, path: str, marker_rows: set[int]) -> dict[Symbo
                 continue  # not a definition (an import, an assignment, ...)
 
             name = prefix + inner.child_by_field_name("name").text.decode()
-            line_above = outer.start_point.row - 1
+            if inner.type == "class_definition":
+                kind = "class"
+            elif prefix != "":
+                kind = "method"
+            else:
+                kind = "function"
+            mode = markers.get(outer.start_point.row - 1)
 
-            if line_above in marker_rows:
-                if inner.type == "class_definition":
-                    kind = "class"
-                elif prefix != "":
-                    kind = "method"
-                else:
-                    kind = "function"
-
+            if mode == "full":
                 symbol_id = f"{path}::{name}"
                 result[symbol_id] = Symbol(id=symbol_id, kind=kind, span=to_span(outer))
+            elif mode == "signature":
+                result.update(signature_symbols(path, name, kind, outer, inner))
+            elif lock_tests and is_test(outer, inner, owner) and f"{path}::{name}" not in result:
+                # the first definition is the locked test; a later one of the same name is
+                # reported as shadowing it, not as a new version of it
+                symbol_id = f"{path}::{name}"
+                result[symbol_id] = Symbol(
+                    id=symbol_id, kind=kind, span=to_span(outer), mode="test"
+                )
 
             if inner.type == "class_definition":
                 # look inside every class, marked or not, for marked methods
                 body = inner.child_by_field_name("body")
-                stack.append((body, name + "."))
+                stack.append((body, name + ".", inner))
 
     return result
+
+
+def signature_symbols(path: str, name: str, kind: str, outer: Node, inner: Node) -> dict:
+    """A function's signature, or a class header plus the signature of each of its methods."""
+    symbol_id = f"{path}::{name}{SIGNATURE_SUFFIX}"
+    result = {
+        symbol_id: Symbol(id=symbol_id, kind=kind, span=header_span(outer, inner), mode="signature")
+    }
+    if inner.type == "class_definition":
+        for child in inner.child_by_field_name("body").named_children:
+            method = unwrap(child)
+            if method.type != "function_definition":
+                continue
+            method_name = f"{name}.{method.child_by_field_name('name').text.decode()}"
+            method_id = f"{path}::{method_name}{SIGNATURE_SUFFIX}"
+            result[method_id] = Symbol(
+                id=method_id, kind="method", span=header_span(child, method), mode="signature"
+            )
+    return result
+
+
+def header_span(outer: Node, inner: Node) -> Span:
+    """Decorators through the `:` that ends the def/class line: everything but the body."""
+    body = inner.child_by_field_name("body")
+    colon = [c for c in inner.children if c.type == ":" and c.end_byte <= body.start_byte][-1]
+    return Span(
+        start_byte=outer.start_byte,
+        end_byte=colon.end_byte,
+        start_line=outer.start_point.row + 1,
+        end_line=colon.end_point.row + 1,
+    )
+
+
+def is_test(outer: Node, inner: Node, owner: Node | None) -> bool:
+    """pytest/unittest conventions: `test*` functions, `test*` methods of `Test*` or `*TestCase`
+    classes, and any function decorated as a fixture."""
+    if inner.type != "function_definition":
+        return False
+    if outer.type == "decorated_definition":
+        for decorator in outer.named_children:
+            if decorator.type == "decorator" and "fixture" in decorator.text.decode():
+                return True
+    if not inner.child_by_field_name("name").text.decode().startswith("test"):
+        return False
+    if owner is None:
+        return True
+    class_name = owner.child_by_field_name("name").text.decode()
+    bases = owner.child_by_field_name("superclasses")
+    return class_name.startswith("Test") or (
+        bases is not None and "TestCase" in bases.text.decode()
+    )
 
 
 def find_regions(root: Node, comments: list[Node], path: str) -> dict[SymbolId, Symbol]:

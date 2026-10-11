@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::test_total",
+      "reason": "locked_shadowed"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "symbols": [
+    "mod.py::prices",
+    "mod.py::test_total",
+    "mod.py::TestCharge.test_tax"
+  ],
+  "violations": [
+    {
+      "symbol": "mod.py::test_total",
+      "reason": "locked_modified"
+    }
+  ]
+}

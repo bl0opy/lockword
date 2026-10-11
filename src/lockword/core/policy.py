@@ -23,6 +23,7 @@ What counts as locked for this file:
        `# @lock` and hasn't synced. Its saved hash is its hash in `before`.
 """
 
+from lockword.config import SIGNATURE_SUFFIX
 from lockword.core import normalize, shadow, symbols
 from lockword.core.types import Lockfile, ParseError, Verdict, Violation
 
@@ -50,8 +51,8 @@ def check(before: str | None, after: str, path: str, lockfile: Lockfile) -> Verd
 
         if symbol_id not in after_symbols:
             message = (
-                f"{name} is locked but is missing after this change "
-                "(deleted, renamed, moved, or its `# @lock` marker was removed). "
+                f"{display(name)} is locked but is missing after this change "
+                "(deleted, renamed, moved, or its lock marker was removed or changed). "
                 "Restore it exactly."
             )
             violations.append(Violation(symbol_id, "locked_removed", message))
@@ -60,17 +61,30 @@ def check(before: str | None, after: str, path: str, lockfile: Lockfile) -> Verd
         present[symbol_id] = after_symbols[symbol_id]
         new_hash = normalize.symbol_hash(after, after_symbols[symbol_id])
         if new_hash != saved_hash:
-            if after_symbols[symbol_id].kind == "region":
+            symbol = after_symbols[symbol_id]
+            if symbol.kind == "region":
                 message = (
                     f"region {name} is locked and this change modifies or moves it. "
                     "Revert your edits to it and put it back where it was."
+                )
+            elif symbol.mode == "signature":
+                message = (
+                    f"the signature of {name.removesuffix(SIGNATURE_SUFFIX)} is locked (its "
+                    "name, parameters, defaults, annotations, decorators and, for a class, its "
+                    "bases) and this change modifies it. The body may change; revert your edits "
+                    "to the signature."
+                )
+            elif symbol.mode == "test":
+                message = (
+                    f"test {name} is locked (this file has `# @lock tests`) and this change "
+                    "modifies it. Fix the code under test, not the test; new tests may be added."
                 )
             else:
                 message = f"{name} is locked and this change modifies it. Revert your edits to it."
             violations.append(Violation(symbol_id, "locked_modified", message))
 
     for symbol_id, bindings in shadow.find_shadows(after, present).items():
-        name = symbol_id.split("::", 1)[1]
+        name = display(symbol_id.split("::", 1)[1])
         where = ", ".join(f"line {line} ({what} of {bound})" for bound, line, what in bindings)
         message = (
             f"{name} is locked, but this file binds its name again at {where}. "
@@ -79,6 +93,13 @@ def check(before: str | None, after: str, path: str, lockfile: Lockfile) -> Verd
         violations.append(Violation(symbol_id, "locked_shadowed", message))
 
     return Verdict(ok=not violations, violations=violations)
+
+
+def display(name: str) -> str:
+    """`charge#signature` -> `charge (signature)` for messages."""
+    if name.endswith(SIGNATURE_SUFFIX):
+        return f"{name.removesuffix(SIGNATURE_SUFFIX)} (signature)"
+    return name
 
 
 def locked_hashes(before: str | None, path: str, lockfile: Lockfile) -> dict[str, str]:

@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::charge#signature",
+      "reason": "locked_modified"
+    }
+  ]
+}

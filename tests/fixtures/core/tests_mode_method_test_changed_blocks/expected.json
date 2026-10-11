@@ -1,0 +1,8 @@
+{
+  "violations": [
+    {
+      "symbol": "mod.py::TestCharge.test_tax",
+      "reason": "locked_modified"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "symbols": [
+    "mod.py::Billing#signature",
+    "mod.py::Billing.charge#signature",
+    "mod.py::Billing.currency#signature"
+  ],
+  "violations": []
+}
