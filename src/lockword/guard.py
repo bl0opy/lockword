@@ -141,6 +141,60 @@ def enforcer_paths() -> list[Path]:
     return [Path(lockword.__file__).resolve().parent, Path(sys.prefix).resolve()]
 
 
+# --- out-of-date locks -----------------------------------------------------------------------
+
+
+def judge(before: str | None, after: str, rel: str, lockfile: Lockfile):
+    """Verdict on what THIS call did, plus the locks that were already out of date before it.
+
+    A human may edit locked code and not run `lockword sync` yet. Judged against the lockfile,
+    every later agent edit to that file would look like it broke the lock. So locks that already
+    differ in `before` are judged against `before` instead: the agent is blamed only for what it
+    changed, and the stale ids are returned so the agent can be told to ask the human to sync.
+    Returns (verdict, lockfile used, stale lock ids).
+    """
+    from lockword.core import normalize, symbols
+    from lockword.core.types import ParseError, Verdict
+
+    if before is None:
+        return safe_check(FileChange(rel, None, after), lockfile), lockfile, []
+    baseline = safe_check(FileChange(rel, before, before), lockfile)
+    if baseline.ok or any(v.reason == "parse_error" for v in baseline.violations):
+        return safe_check(FileChange(rel, before, after), lockfile), lockfile, []
+    try:
+        found = symbols.extract_symbols(before, rel)
+    except ParseError:
+        return safe_check(FileChange(rel, before, after), lockfile), lockfile, []
+
+    locks = dict(lockfile.locks)
+    stale: list[str] = []
+    for v in baseline.violations:
+        if v.reason == "locked_modified" and v.symbol in found:
+            locks[v.symbol] = normalize.symbol_hash(before, found[v.symbol])
+            stale.append(v.symbol)
+        elif v.reason == "locked_removed":
+            locks.pop(v.symbol, None)
+            stale.append(v.symbol)
+        elif v.reason == "locked_shadowed":
+            stale.append(v.symbol)
+    adjusted = Lockfile(lockfile.scheme_version, locks)
+    verdict = safe_check(FileChange(rel, before, after), adjusted)
+    preexisting = {
+        (v.symbol, v.reason) for v in baseline.violations if v.reason == "locked_shadowed"
+    }
+    ours = [v for v in verdict.violations if (v.symbol, v.reason) not in preexisting]
+    return Verdict(ok=not ours, violations=ours), adjusted, sorted(set(stale))
+
+
+def stale_note(rel: str, stale: list[str]) -> str:
+    names = ", ".join(s.split("::", 1)[1] for s in stale)
+    return (
+        f"lockword: locked code in {rel} ({names}) was changed outside this session and the "
+        "lockfile hasn't been updated. That wasn't you, and it's still locked: leave it as it is "
+        "and ask the human to run `lockword sync` if their change is intended."
+    )
+
+
 # --- pre: edits -------------------------------------------------------------------------------
 
 
@@ -207,10 +261,10 @@ def check_edit(call: ToolCall) -> Decision:
             "old_string, or edit a smaller region."
         )
 
-    verdict = safe_check(FileChange(rel, current, after), lockfile)
-    if verdict.ok:
-        return ALLOW
-    return Decision(block=verdict.agent_message())
+    verdict, _, stale = judge(current, after, rel, lockfile)
+    if not verdict.ok:
+        return Decision(block=verdict.agent_message())
+    return Decision(context=stale_note(rel, stale)) if stale else ALLOW
 
 
 # --- pre: shell -------------------------------------------------------------------------------
@@ -388,10 +442,10 @@ def post(call: ToolCall) -> str | None:
             continue  # the file didn't exist before; nothing locked to restore
         if from_git(root, rel, after):
             continue  # checkout, pull, merge, stash: git wrote it, and pre-push checks commits
-        verdict = safe_check(FileChange(rel, before, after or ""), lockfile)
+        verdict, judged_by, _ = judge(before, after or "", rel, lockfile)
         if verdict.ok:
             continue
-        restored_text, how = restore(before, after, rel, lockfile)
+        restored_text, how = restore(before, after, rel, judged_by)
         _write(path, restored_text)
         details = "\n".join(f"  - {v.symbol} [{v.reason}]: {v.message}" for v in verdict.violations)
         notes.append(f"{rel}: this tool call changed locked code; {how}.\n{details}")

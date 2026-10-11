@@ -389,3 +389,49 @@ def test_removing_lockfile_deny_rule_is_blocked(app_repo):
     settings = json.loads((app_repo / ".claude" / "settings.json").read_text())
     settings["permissions"]["deny"] = []
     assert write_settings(app_repo, json.dumps(settings))[0] == 2
+
+
+# --- locked code changed by a human, not synced yet -----------------------
+
+
+HUMAN = SOURCE.replace("return 1", "return 7")  # locked() edited by hand, lockfile not synced
+
+
+def test_agent_edit_elsewhere_is_allowed_with_a_sync_note(app_repo):
+    (app_repo / "app.py").write_text(HUMAN)
+    payload = pre(
+        app_repo,
+        "Edit",
+        {
+            "file_path": str(app_repo / "app.py"),
+            "old_string": "return 2",
+            "new_string": "return 20",
+        },
+    )
+    code, out, err = run_hook(payload)
+    assert (code, err) == (0, "")
+    note = decision(out)["hookSpecificOutput"]["additionalContext"]
+    assert "lockword sync" in note and "locked" in note
+
+
+def test_agent_edit_to_the_human_edited_lock_is_still_blocked(app_repo):
+    (app_repo / "app.py").write_text(HUMAN)
+    payload = pre(
+        app_repo,
+        "Edit",
+        {
+            "file_path": str(app_repo / "app.py"),
+            "old_string": "return 7",
+            "new_string": "return 99",
+        },
+    )
+    code, _, err = run_hook(payload)
+    assert code == 2 and "app.py::locked" in err
+
+
+def test_post_does_not_undo_the_humans_unsynced_change(app_repo):
+    (app_repo / "app.py").write_text(HUMAN)
+    assert run_hook(pre(app_repo))[0] == 0
+    (app_repo / "app.py").write_text(HUMAN.replace("return 2", "return 20"))  # agent, via shell
+    assert run_hook(post(app_repo)) == (0, "", "")
+    assert (app_repo / "app.py").read_text() == HUMAN.replace("return 2", "return 20")
