@@ -34,6 +34,17 @@ def parse_config(text: str) -> dict: ...
 DB_HOST = "prod.internal"
 DB_PORT = 5432
 # @lock-end
+
+
+# @lock signature
+def charge(amount: float, currency: str = "usd") -> float:
+    ...  # the signature is locked; the body may change
+```
+
+And in a test file, one line locks every existing test and fixture:
+
+```python
+# @lock tests
 ```
 
 ```bash
@@ -50,7 +61,7 @@ Your code is the only source of truth. There's no separate lock/unlock command: 
 ## Try it
 
 ```bash
-scripts/playground.sh            # builds ./playground: its own git repo with six locks set up
+scripts/playground.sh            # builds ./playground: its own git repo with locks set up
 scripts/playground.sh --reset    # start over (unseals first if you sealed something)
 ```
 
@@ -225,6 +236,14 @@ Lock ids look like `path/to/file.py::Class.method`, `path/to/file.py::@region` (
 
 - **What's lockable:** top-level functions, classes, methods (any depth of class nesting), and
   named regions. Functions nested inside functions are not lockable — lock the outer one.
+- **Lock modes:** `# @lock` locks the whole definition. `# @lock signature` locks a function's
+  name, parameters, defaults, annotations and decorators, and leaves the body editable; above a
+  class it locks the class header (name, bases, decorators) and every method's signature, so
+  methods can be added but existing ones can't change shape. Signature locks have ids ending in
+  `#signature`. A top-level `# @lock tests` locks every test in the file: `test*` functions,
+  `test*` methods of `Test*` or `*TestCase` classes, and functions decorated as fixtures. New tests
+  may be added; existing ones can't be changed, deleted or redefined. An unknown mode
+  (`# @lock frozen`) is an error, never a silently unlocked function.
 - **Marker placement:** `# @lock` must be on the line directly above the `def`/`class`, or above
   its first decorator. A blank line in between means not locked. Matching is by line number,
   because tree-sitter attaches comments to inconsistent parents.

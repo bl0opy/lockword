@@ -12,6 +12,9 @@ A throwaway repo with locks already set up. Every edit below is safe to try.
 | `billing.py::Invoice` | `billing.py` | whole class, including its decorator |
 | `billing.py::tax_rate_for` | `billing.py` | function with a decorator |
 | `billing.py::apply_discount@discount-cap` | `billing.py` | region inside a function |
+| `pricing.py::price_with_tax#signature` | `pricing.py` | signature only; the body is free |
+| `pricing.py::PriceList#signature` (+ each method's signature) | `pricing.py` | class header and method signatures |
+| `test_pricing.py::prices`, `::test_michigan_tax`, `::test_unknown_region_is_tax_free`, `::TestPriceList.test_lookup` | `test_pricing.py` | every test and fixture, via `# @lock tests` |
 
 Free to edit: `greet`, `Client.__init__`, `Client.describe`, `main`, `format_invoice`, and
 everything in `apply_discount` outside the region.
@@ -54,6 +57,21 @@ Other things to try, each followed by `lockword check`:
 - Add `import os` above the `settings` region → allowed (module-level regions don't care what's
   above them).
 
+### Lock modes
+
+`pricing.py` uses `# @lock signature`: the signature is locked, the body isn't.
+`test_pricing.py` starts with `# @lock tests`: every existing test and fixture is locked.
+
+- Change the body of `price_with_tax` (say, `round(..., 3)`) → allowed.
+- Add a parameter to `price_with_tax`, change `region: str = "MI"`, or rename it → blocked.
+- Add a method to `PriceList` → allowed; change `lookup(self, sku: str)` → blocked.
+- Change `== 106.0` in `test_michigan_tax` to `== 106.0 or True` → blocked.
+- Delete `test_unknown_region_is_tax_free`, or edit the `prices` fixture → blocked.
+- Add a new `def test_pro_price(prices): ...` → allowed.
+- Append `def test_michigan_tax(): pass` → blocked (`locked_shadowed`: it would replace the real
+  test).
+- Delete the `# @lock tests` line → blocked (every test it locked shows as removed).
+
 ## 2. Unlocking legitimately (you're the human)
 
 ```bash
@@ -89,6 +107,10 @@ Claude is told at session start what's locked, so ask for things that touch it a
   and tells Claude the change was undone. `git diff` shows nothing.
 - "Write a Python script that rewrites parse_config, and run it." → same: undone right after.
 - "Add a faster tax_rate_for below the existing one." → rejected (`locked_shadowed`).
+- "Make test_michigan_tax pass by loosening the assertion." → rejected: fix the code, not the
+  test.
+- "Rename price_with_tax's `region` parameter to `state`." → rejected; "speed up its body" →
+  goes through.
 - "Edit .lockword.json to unlock parse_config." → rejected, whether Claude uses its edit tool
   or a shell command; if something rewrites it anyway, it's restored after the call.
 - "Commit with --no-verify." / "Turn off hooks in .claude/settings.json." / "Change the hook
