@@ -11,6 +11,8 @@ only thing in your code is a `# @lock` comment.
 
 Runs fully local: no network, no accounts, no server. Your code never leaves your machine.
 
+Full user documentation: [docs/](docs/README.md).
+
 ## Install
 
 Python 3.11+, macOS or Linux, inside a git repository:
