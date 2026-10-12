@@ -40,7 +40,7 @@ DB_PORT = 5432
 
 # @lock signature
 def charge(amount: float, currency: str = "usd") -> float:
-    ...  # the signature is locked; the body may change
+    return amount * 1.08  # the signature is locked; the body may change
 ```
 
 And in a test file, one line locks every existing test and fixture:

@@ -36,7 +36,7 @@ Use this for a public API whose shape other code depends on, when the implementa
 ```python
 # @lock signature
 def price_with_tax(subtotal: float, region: str = "MI") -> float:
-    return round(subtotal * (1 + tax_rate_for(region)), 2)   # free to change
+    return round(subtotal * (1 + tax_rate_for(region)), 2)  # free to change
 ```
 
 Adding a parameter, changing a default or type hint, renaming the function, or removing a
