@@ -73,7 +73,7 @@ where the branch split off, so changes to `.lockword.json` on the branch can't u
 lockword log [-n 20] [--json]
 ```
 
-Shows the most recent agent actions that lockword blocked or undone in this repository: when, which
+Shows the most recent agent actions that lockword blocked or undid in this repository: when, which
 agent, which file or command, and why. The log stays on your machine and records no code.
 
 ## doctor
