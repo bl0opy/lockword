@@ -293,6 +293,9 @@ way around a lock.
 
 ## License
 
+lockword is [fair source](https://fair.io): the code is public and contributions are welcome,
+but it isn't OSI open source.
+
 [Functional Source License 1.1, Apache 2.0 future license](LICENSE.md) (FSL-1.1-ALv2). You can
 use, modify and redistribute lockword for any purpose, including commercially inside your
 company, except offering a product that competes with it. Each release becomes Apache 2.0 two

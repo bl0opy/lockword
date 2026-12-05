@@ -2,6 +2,9 @@
 
 Issues and pull requests are welcome.
 
+By submitting a contribution, you agree that it is licensed under this repository's
+[license](LICENSE.md) (FSL-1.1-ALv2), the same terms as the rest of lockword.
+
 ## Setup
 
 ```bash
