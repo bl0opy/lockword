@@ -1,6 +1,6 @@
 # lockword
 
-**TL;DR: it's a mutex for agents.**
+**TL;DR: Stop your agents from editing things they aren't supposed to.**
 
 Lock Python functions, classes, methods and regions so AI coding agents can **read** them but not
 **change** them. Works with **Claude Code** and **OpenAI Codex**; every other agent and tool is
@@ -288,7 +288,13 @@ behavior is specified by the fixtures in `tests/fixtures/core/` (one folder per 
 This repository also works as a GitHub Action (`action.yml`), equivalent to the workflow that
 `lockword init --ci` writes.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, and [SECURITY.md](SECURITY.md) to report a
+way around a lock.
+
 ## License
+
+lockword is [fair source](https://fair.io): the code is public and contributions are welcome,
+but it isn't OSI open source.
 
 [Functional Source License 1.1, Apache 2.0 future license](LICENSE.md) (FSL-1.1-ALv2). You can
 use, modify and redistribute lockword for any purpose, including commercially inside your
