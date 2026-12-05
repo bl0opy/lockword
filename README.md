@@ -288,6 +288,9 @@ behavior is specified by the fixtures in `tests/fixtures/core/` (one folder per 
 This repository also works as a GitHub Action (`action.yml`), equivalent to the workflow that
 `lockword init --ci` writes.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, and [SECURITY.md](SECURITY.md) to report a
+way around a lock.
+
 ## License
 
 [Functional Source License 1.1, Apache 2.0 future license](LICENSE.md) (FSL-1.1-ALv2). You can
