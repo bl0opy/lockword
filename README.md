@@ -1,6 +1,6 @@
 # lockword
 
-**TL;DR: it's a mutex for agents.**
+**TL;DR: Stop your agents from editing things they aren't supposed to.**
 
 Lock Python functions, classes, methods and regions so AI coding agents can **read** them but not
 **change** them. Works with **Claude Code** and **OpenAI Codex**; every other agent and tool is
