@@ -18,7 +18,7 @@ Full user documentation: [docs/](docs/README.md).
 Python 3.11+, macOS or Linux, inside a git repository:
 
 ```bash
-pipx install lockword        # or: uv tool install lockword
+pipx install git+https://github.com/bl0opy/lockword   # or: uv tool install git+https://github.com/bl0opy/lockword
 cd your-repo
 lockword init                # add --ci to also check every pull request on GitHub
 ```
