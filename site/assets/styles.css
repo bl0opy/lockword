@@ -436,6 +436,20 @@ body::before {
   80% { transform: translateX(2px); }
 }
 
+.ln .lockpin {
+  position: absolute;
+  right: 18px;
+  top: 4px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.3s, transform 0.4s var(--ease);
+}
+
+.ln.pinned .lockpin {
+  opacity: 1;
+  transform: scale(1);
+}
+
 .tok-kw { color: var(--text); }
 .tok-fn { color: var(--text); font-weight: 500; }
 .tok-str { color: #b8b8b8; }
