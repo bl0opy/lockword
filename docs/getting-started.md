@@ -10,16 +10,17 @@
 
 ## Install
 
-<!-- TODO before release: confirm these once the installer and Homebrew tap are live. -->
+lockword needs Python 3.11 or later. Install it as a standalone tool with
+[pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```bash
-curl -fsSL https://lockword.dev/install.sh | sh
+pipx install lockword
 ```
 
-or with Homebrew:
+or:
 
 ```bash
-brew install bl0opy/tap/lockword
+uv tool install lockword
 ```
 
 Check it worked:
@@ -92,8 +93,6 @@ are told to ask you to sync.
 
 - [Locking code](locking.md): lock a signature only, lock every test in a file, lock regions.
 - [AI agents](agents.md): what the agent sees, and setup for each agent.
-<!-- TODO before release: the generated workflow installs lockword from PyPI; switch it to the
-     closed-source binary download once that exists. -->
 - Turn on the pull request check, the one layer every agent goes through:
 
   ```bash
