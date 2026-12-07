@@ -7,7 +7,7 @@ Lock Python functions, classes, methods and regions so AI coding agents can **re
 caught at commit, push and pull request. Enforcement is deterministic code, not prompting. The
 only thing in your code is a `# @lock` comment.
 
-<!-- demo GIF goes here: docs/demo.gif -->
+![lockword demo: an agent edit to a locked function is blocked, an edit to an unlocked one is allowed, and a shell workaround is undone](docs/demo.gif)
 
 Runs fully local: no network, no accounts, no server. Your code never leaves your machine.
 
