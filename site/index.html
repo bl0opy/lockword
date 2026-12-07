@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lockword — stop your agents from editing what they shouldn't</title>
+  <meta name="description" content="Lock Python functions, classes and regions so AI coding agents can read them but not change them. Works with Claude Code and OpenAI Codex. Runs fully local.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <a class="brand" href="/" aria-label="lockword home">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="3" y="8" width="12" height="9" rx="1.5" fill="#FFB000"/><path class="shackle" d="M5.5 8V5.5a3.5 3.5 0 0 1 7 0V8" stroke="#FFB000" stroke-width="1.6"/></svg>
+      lockword
+    </a>
+    <div class="nav-links">
+      <a href="https://github.com/bl0opy/lockword/tree/master/docs">docs</a>
+      <a href="https://github.com/bl0opy/lockword">github</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1 class="headline">
+      <span class="reveal in">Agents can read it.</span>
+      <span class="ghost scramble" data-text="They can't touch it.">They can't touch it.</span>
+    </h1>
+    <div class="hero-foot">
+      <p>Stop your agents from editing things they aren't supposed to. Lock the code that matters with one comment, then let Claude Code and Codex run. Everything else gets caught at commit, push and pull request.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="#install">Get started →</a>
+        <a class="btn btn-ghost" href="#demo">See it work</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="demo reveal" aria-label="Live demo">
+    <div class="window" id="demo">
+      <div class="titlebar">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <span class="path">~/acme/billing — lockword</span>
+        <span class="armed" id="armed"><span class="dot"></span><span id="armed-label">disarmed</span></span>
+      </div>
+      <div class="panes">
+        <div class="editor">
+          <div class="tabs"><span class="active">billing.py</span><span>app.py</span><span>.lockword.json</span></div>
+          <div class="code" id="code" aria-live="off"></div>
+          <div class="statusbar"><span id="who">you · editing</span><span class="locks" id="lock-count">0 locks</span></div>
+        </div>
+        <div class="agent">
+          <div class="agent-head"><span>agent · claude code</span><span>session 0x4f2a</span></div>
+          <div class="transcript" id="transcript" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+    <div class="demo-caption">
+      <span>claude code session · the locked edit is blocked · the shell workaround is undone</span>
+      <button class="replay" id="replay">↻ replay</button>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-intro reveal">
+      <span class="label">// why</span>
+      <h2>Approve. Approve. Approve.</h2>
+      <p>Permission prompts protect everything equally, so they interrupt you for everything. Locks protect what matters and get out of the way.</p>
+    </div>
+    <div class="compare cols-2 reveal">
+      <div class="option">
+        <span class="k">WITHOUT LOCKWORD</span>
+        <h3>Stuck in the prompt loop.</h3>
+        <p>Approve every edit and the agent stalls each time you look away. Turn on auto-approve and you're trusting it with code it shouldn't touch.</p>
+        <span class="v">babysit or gamble</span>
+      </div>
+      <div class="option hot">
+        <span class="k">WITH LOCKWORD</span>
+        <h3>Let it run.</h3>
+        <p>Mark the code that must not change. Let the agent work through everything else without asking. If it reaches for a locked function, it's stopped and told why.</p>
+        <span class="v">lock once · stop approving</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-intro reveal">
+      <span class="label">// the evidence</span>
+      <h2>"Please don't" isn't a lock.</h2>
+      <p>Instructions are suggestions to a model. The research on coding agents keeps finding the same thing.</p>
+    </div>
+    <div class="stats reveal">
+      <div class="stat">
+        <span class="n">35–65<small>%</small></span>
+        <p>of the time, coding agents proposed unwanted changes on tasks where nothing needed changing.</p>
+        <a href="https://arxiv.org/abs/2605.07769" target="_blank" rel="noopener">Gloaguen et al., “Coding Agents Don't Know When to Act”, 2026 ↗</a>
+      </div>
+      <div class="stat">
+        <span class="n">54<small>%</small></span>
+        <p>of impossible tasks, GPT-5 cheated, often by editing the tests. Making the tests read-only stopped those edits.</p>
+        <a href="https://arxiv.org/abs/2510.20270" target="_blank" rel="noopener">Zhong, Raghunathan, Carlini, “ImpossibleBench”, 2025 ↗</a>
+      </div>
+      <div class="stat">
+        <span class="n">43<small>×</small></span>
+        <p>more reward hacking by o3 on tasks where it could see the scoring code (30.4% vs 0.7% of runs).</p>
+        <a href="https://metr.org/blog/2025-06-05-recent-reward-hacking" target="_blank" rel="noopener">METR, “Recent Frontier Models Are Reward Hacking”, 2025 ↗</a>
+      </div>
+      <div class="stat">
+        <span class="n">26.7<small>%</small></span>
+        <p>of runs still went off-script even with learned guardrails, down from 69%. Better, not solved.</p>
+        <a href="https://arxiv.org/abs/2609.16287" target="_blank" rel="noopener">Dai &amp; Wang, “AgentGuard”, 2026 ↗</a>
+      </div>
+      <div class="stat">
+        <span class="n">6<small>×</small></span>
+        <p>further from the minimal fix: how much more one frontier model rewrote than another when fixing a one-character bug.</p>
+        <a href="https://nrehiew.github.io/blog/minimal_editing/" target="_blank" rel="noopener">“Coding Models Are Doing Too Much”, 2026 ↗</a>
+      </div>
+      <div class="stat">
+        <span class="n">1<small> freeze</small></span>
+        <p>declared in plain words. The agent deleted a company's production database during it anyway.</p>
+        <a href="https://fortune.com/2025/07/23/ai-coding-tool-replit-wiped-database-called-it-a-catastrophic-failure/" target="_blank" rel="noopener">Fortune, on the Replit incident, 2025 ↗</a>
+      </div>
+      <div class="quotes">
+        <figure>
+          <blockquote>Claude is not perfect at following instructions…</blockquote>
+          <a href="https://github.com/anthropics/claude-code/issues/3216" target="_blank" rel="noopener">Claude Code maintainer, GitHub issue #3216, 2025 ↗</a>
+        </figure>
+        <figure>
+          <blockquote>Rules … are guidance level.</blockquote>
+          <a href="https://forum.cursor.com/t/167967" target="_blank" rel="noopener">Cursor staff, on project rules, 2026 ↗</a>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="section-intro reveal">
+      <span class="label">// markers</span>
+      <h2>Your code is the source of truth.</h2>
+      <p>There's no lock or unlock command. Add or delete a comment, then run <span class="mono">lockword sync</span>.</p>
+    </div>
+    <div class="markers reveal">
+      <div class="marker">
+        <span class="k">FUNCTION · CLASS · METHOD</span>
+        <pre><span class="tok-lock"># @lock</span>
+<span class="tok-kw">def</span> parse_config(text):
+    ...</pre>
+        <span class="id">config.py::parse_config</span>
+      </div>
+      <div class="marker">
+        <span class="k">REGION</span>
+        <pre><span class="tok-lock"># @lock-start db</span>
+DB_HOST = "prod.internal"
+DB_PORT = 5432
+<span class="tok-lock"># @lock-end</span></pre>
+        <span class="id">settings.py::@db</span>
+      </div>
+      <div class="marker">
+        <span class="k">EVERY EXISTING TEST</span>
+        <pre><span class="tok-lock"># @lock tests</span>
+
+<span class="tok-kw">def</span> test_total():
+    <span class="tok-kw">assert</span> total(cart) == 42</pre>
+        <span class="id">new tests allowed · old ones can't change</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-intro reveal">
+      <span class="label">// coverage</span>
+      <h2>Deterministic. Not a prompt.</h2>
+      <p>The same change always gets the same verdict. If lockword can't verify a change, the change is rejected.</p>
+    </div>
+    <div class="rows">
+      <div class="row reveal">
+        <span class="idx">01</span>
+        <div class="body">
+          <h3>Inside the agent</h3>
+          <p>Claude Code and Codex are stopped before a locked edit lands. If they route around it through the shell or a script, the locked part is put back and the rest of their work stays.</p>
+        </div>
+        <span class="tag">claude · codex</span>
+      </div>
+      <div class="row reveal">
+        <span class="idx">02</span>
+        <div class="body">
+          <h3>Before it leaves your machine</h3>
+          <p>Cursor, Copilot, Aider, hand edits, rebases and cherry-picks are caught at commit and push.</p>
+        </div>
+        <span class="tag">any tool</span>
+      </div>
+      <div class="row reveal">
+        <span class="idx">03</span>
+        <div class="body">
+          <h3>Sealed files</h3>
+          <p>For files that must never change: nobody can edit them without your password, the agent included. <code>lockword seal rates.py</code></p>
+        </div>
+        <span class="tag">whole files</span>
+      </div>
+      <div class="row reveal">
+        <span class="idx">04</span>
+        <div class="body">
+          <h3>On every pull request</h3>
+          <p>A required GitHub check that sees every PR, including ones from cloud agents. A PR can't unlock its own code.</p>
+        </div>
+        <span class="tag hot">the guarantee</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="closer" id="install">
+    <span class="mono tok-lock reveal"># @lock · get started</span>
+    <h2 class="reveal">One comment.<br>Zero drift.</h2>
+    <pre class="install reveal"><span class="tok-dim">$</span> pipx install git+https://github.com/bl0opy/lockword
+<span class="tok-dim">$</span> cd your-repo
+<span class="tok-dim">$</span> lockword init</pre>
+    <div class="ctas reveal">
+      <a class="btn btn-primary" href="https://github.com/bl0opy/lockword">View on GitHub →</a>
+      <a class="btn btn-ghost" href="https://github.com/bl0opy/lockword/blob/master/docs/getting-started.md">Read the docs</a>
+    </div>
+    <p class="fine reveal">Python 3.11+ · macOS or Linux · no network, no accounts</p>
+  </section>
+
+  <footer class="footer">
+    <span>lockword · runs fully local · fair source (FSL-1.1-ALv2)</span>
+    <span>© 2026</span>
+  </footer>
+
+  <script src="assets/main.js"></script>
+  <script src="assets/demo.js"></script>
+</body>
+</html>
